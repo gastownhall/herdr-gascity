@@ -415,9 +415,9 @@ describe("event watcher → targeted refetches", () => {
     gc.total = 3; // seq 3 is appended between gc's page read and its total
     await host.advance(1000);
     gc.total = null;
-    gc.events.push({ seq: 3, type: "session.pending", subject: "sc-20" });
+    gc.events.push({ seq: 3, type: "session.updated", subject: "sc-20" });
     await host.advance(2000);
-    expect(batches.map((b) => b.events.map((e) => `${e.seq}:${e.type}`))).toEqual([["2:session.woke"], ["3:session.pending"]]);
+    expect(batches.map((b) => b.events.map((e) => `${e.seq}:${e.type}`))).toEqual([["2:session.woke"], ["3:session.updated"]]);
     expect(a.sub.snapshot().events.resyncs).toBe(0);
   });
 
@@ -732,15 +732,15 @@ describe("event watcher → targeted refetches", () => {
     await open();
     await open();
     await host.advance(1000);
-    gc.emit({ type: "session.pending", subject: "sc-20" }, { type: "city.suspended" });
+    gc.emit({ type: "session.updated", subject: "sc-20" }, { type: "city.suspended" });
     await host.advance(1000);
     expect(batches.length).toBe(1);
     expect(batches[0]?.key).toEqual({ apiUrl: API, city: CITY });
-    expect(batches[0]?.events.map((e) => e.type)).toEqual(["session.pending", "city.suspended"]);
+    expect(batches[0]?.events.map((e) => e.type)).toEqual(["session.updated", "city.suspended"]);
     expect(batches[0]?.citiesChanged).toBe(true);
     expect(batches[0]?.resync).toBeNull();
     off();
-    gc.emit({ type: "session.pending", subject: "sc-6" });
+    gc.emit({ type: "session.updated", subject: "sc-6" });
     await host.advance(2000);
     expect(batches.length).toBe(1);
   });
@@ -752,11 +752,11 @@ describe("event watcher → targeted refetches", () => {
     });
     const a = await open();
     await host.advance(1000);
-    gc.emit({ type: "session.pending", subject: "sc-20" });
+    gc.emit({ type: "session.updated", subject: "sc-20" });
     await host.advance(1500);
     const s = a.sub.snapshot();
     expect(s.errors.map((e) => [e.source, e.error.kind])).toEqual([["listener", "listener-failed"], ["onError", "listener-failed"]]);
-    expect(gc.count("/pending")).toBe(2);
+    expect(gc.count("/sessions")).toBe(2);
   });
 
   test("a step that crashes is recorded and the next tick runs a fresh one", async () => {

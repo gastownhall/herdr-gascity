@@ -14,7 +14,7 @@ export interface Cadence {
 
 /**
  * - events: the short event poll; it runs hidden too, so "needs you" toasts work;
- * - sessions: sessions + pending (program_status changes are not evented);
+ * - sessions: sessions + pending (an agent's state, and a pending prompt, are not evented at v1.5.2);
  * - peek: the open detail's output, paused while hidden;
  * - sweep: every domain, catching missed or unmapped changes.
  */

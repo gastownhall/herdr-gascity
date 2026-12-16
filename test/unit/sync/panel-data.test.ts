@@ -82,7 +82,7 @@ describe("an open detail", () => {
     await host.advance(10_000);
     expect(gc.count("/session/sc-20/pending", start)).toBe(1);
     pending = [{ session_id: "sc-20", request_id: "r-1", kind: "permission" }];
-    gc.emit({ type: "session.pending", subject: "sc-20" });
+    gc.emit({ type: "session.updated", subject: "sc-20" });
     await host.advance(3000);
     expect(gc.count("/session/sc-20/pending", start)).toBe(2);
     expect(a.sub.snapshot().details.get("sc-20")?.pending.value?.pending?.options).toEqual(["approve", "deny"]);

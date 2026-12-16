@@ -5,9 +5,8 @@
 # terminal (gc's submit types the text and Enter into a tmux session):
 #
 #   close <bead-id> [<nonce>]  prints "CANARY WORKING", closes the bead through
-#                              the city's gc API with the reason
-#                              "canary <nonce>" (or "canary"), then prints
-#                              "CANARY DONE <bead-id> <nonce>", or
+#                              the city's gc API (gc takes no close reason), then
+#                              prints "CANARY DONE <bead-id> <nonce>", or
 #                              "CANARY FAILED <why>"
 #   anything else              prints "CANARY IGNORED"
 #

@@ -1,7 +1,7 @@
 // A copy's work actions (src/copy.ts) against the shared registry, under
 // herdr's ownership rule (sync/fakes.ts FakeHost): the selected bead's Sling…
-// lists the city's agents and says a retry may route twice; Close… asks with
-// a reason; Reopen is sent at once; the new-bead form checks what the person
+// lists the city's agents and says a retry may route twice; Close… asks first with
+// no reason (gc takes none); Reopen is sent at once; the new-bead form checks what the person
 // typed, then creates (and, with an agent chosen, slings) the bead. Every
 // string from gc in a dialog is drawn without control characters.
 
@@ -72,13 +72,13 @@ function setup() {
   return { host, gc, open, click, close, posts };
 }
 
-const AGENTS = ["core.control-dispatcher", "frontend/core.control-dispatcher", "worker", "worker-adhoc-88210e2896", "frontend/builder"];
+const AGENTS = ["canary.canary-agent-gc-38", "core.control-dispatcher", "scratch-rig/core.control-dispatcher"];
 const CREATED = { status: 201, body: fixtureBody("create-bead", "ok") };
 const SLUNG = { status: 200, body: fixtureBody("post-v0-city-by-city-name-sling", "ok") };
 const json = (b: string | undefined): unknown => JSON.parse(b ?? "null");
 
 /** A copy with the city loaded and bead `id` selected. */
-async function withBead(id = "sc-74") {
+async function withBead(id = "gc-45") {
   const t = setup();
   const a = await t.open();
   await t.host.advance(3000);
@@ -94,17 +94,17 @@ describe("sling the selected bead", () => {
     await click(a, (c) => c.requestSling());
     expect(a.copy.view(host.now()).dialog).toEqual({
       kind: "pick",
-      question: "Sling bead sc-74 to which agent?",
+      question: "Sling bead gc-45 to which agent?",
       detail: `gc routes the bead to the agent you pick (and applies the agent's default formula, if it has one). ${SLING_MAY_ROUTE_TWICE}`,
       choices: AGENTS,
     });
     expect(posts("/sling")).toHaveLength(0);
-    await click(a, (c) => c.confirm(2));
-    expect(posts("/sling").map((r) => json(r.init.body))).toEqual([{ target: "worker", bead: "sc-74" }]);
+    await click(a, (c) => c.confirm(1));
+    expect(posts("/sling").map((r) => json(r.init.body))).toEqual([{ target: "core.control-dispatcher", bead: "gc-45" }]);
     expect(posts("/sling")[0]?.init.headers["Idempotency-Key"]).toBeUndefined();
     expect(a.copy.view(host.now()).dialog).toBeNull();
     await host.advance(500);
-    expect(a.copy.view(host.now()).activity?.rows[0]).toMatchObject({ title: "Sling to worker · bead sc-74", tone: "done" });
+    expect(a.copy.view(host.now()).activity?.rows[0]).toMatchObject({ title: "Sling to core.control-dispatcher · bead gc-45", tone: "done" });
   });
 
   test("Cancel sends nothing; a sling under way is not sent twice", async () => {
@@ -116,23 +116,23 @@ describe("sling the selected bead", () => {
     await click(a, (c) => c.requestSling());
     await click(a, (c) => c.confirm(2));
     await click(a, (c) => c.requestSling());
-    await click(a, (c) => c.confirm(4));
+    await click(a, (c) => c.confirm(2));
     expect(posts("/sling")).toHaveLength(1);
-    expect(a.copy.view(host.now()).notice).toBe("Sling to frontend/builder is already under way");
+    expect(a.copy.view(host.now()).notice).toBe("Sling to scratch-rig/core.control-dispatcher is already under way");
   });
 
   test("retrying a sling asks again, with the may-route-twice warning", async () => {
     const { host, gc, a, click, posts } = await withBead();
     gc.override = (req) => (req.method === "POST" ? { reject: "error sending request: connection reset by peer" } : undefined);
     await click(a, (c) => c.requestSling());
-    await click(a, (c) => c.confirm(2));
+    await click(a, (c) => c.confirm(1));
     await host.advance(6000);
     const row = a.copy.view(host.now()).activity?.rows[0];
     expect(row?.retry).toEqual({ kind: "retry", label: "Retry (gc cannot deduplicate this: it may happen twice)" });
     await click(a, (c) => c.retryAction(row?.id ?? -1));
     expect(a.copy.view(host.now()).dialog).toEqual({
-      kind: "confirm", question: "Retry: Sling bead sc-74 to worker?",
-      choices: [{ label: "Sling to worker", detail: expect.stringContaining(SLING_MAY_ROUTE_TWICE) }],
+      kind: "confirm", question: "Retry: Sling bead gc-45 to core.control-dispatcher?",
+      choices: [{ label: "Sling to core.control-dispatcher", detail: expect.stringContaining(SLING_MAY_ROUTE_TWICE) }],
     });
     expect(posts("/sling")).toHaveLength(1);
     gc.override = (req) => (req.method === "POST" ? SLUNG : undefined);
@@ -177,47 +177,29 @@ describe("sling the selected bead", () => {
 });
 
 describe("close and reopen the selected bead", () => {
-  test("Close… asks, with a reason; the reason goes to gc; a blank reason sends none", async () => {
+  test("Close… asks first; confirming sends a close with no body (gc takes no reason)", async () => {
     const { host, gc, a, click, posts } = await withBead();
     gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "closed" } } : undefined);
     await click(a, (c) => c.requestCloseBead());
     expect(a.copy.view(host.now()).dialog).toEqual({
-      kind: "close-bead", question: "Close bead sc-74?",
-      detail: "gc closes the bead with the reason below as its close reason (blank: none). Reopen brings it back.",
+      kind: "confirm", question: "Close bead gc-45?",
+      choices: [{ label: "Close", detail: "gc closes the bead. Reopen brings it back." }],
     });
     expect(posts("/close")).toHaveLength(0);
-    let sent = false;
-    await click(a, (c) => {
-      sent = c.closeBead("  done in the panel ");
-    });
-    expect(sent).toBe(true);
-    expect(posts("/bead/sc-74/close").map((r) => json(r.init.body))).toEqual([{ reason: "done in the panel" }]);
+    await click(a, (c) => c.confirm(0));
+    expect(posts("/bead/gc-45/close").map((r) => r.init.body)).toEqual([undefined]);
     expect(a.copy.view(host.now()).dialog).toBeNull();
-    await host.advance(500);
-    await click(a, (c) => c.requestCloseBead());
-    await click(a, (c) => c.closeBead(""));
-    expect(posts("/bead/sc-74/close").map((r) => r.init.body)).toEqual(['{"reason":"done in the panel"}', undefined]);
-  });
-
-  test("closeBead without the dialog open sends nothing", async () => {
-    const { a, click, posts } = await withBead();
-    let sent = true;
-    await click(a, (c) => {
-      sent = c.closeBead("x");
-    });
-    expect(sent).toBe(false);
-    expect(posts("/close")).toHaveLength(0);
   });
 
   test("Reopen is sent at once, without an Idempotency-Key", async () => {
     const { host, gc, a, click, posts } = await withBead();
     gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "reopened" } } : undefined);
     await click(a, (c) => c.reopenBead());
-    const [reopen] = posts("/bead/sc-74/reopen");
+    const [reopen] = posts("/bead/gc-45/reopen");
     expect(reopen?.init.body).toBeUndefined();
     expect(reopen?.init.headers["Idempotency-Key"]).toBeUndefined();
     await host.advance(500);
-    expect(a.copy.view(host.now()).activity?.rows[0]).toMatchObject({ title: "Reopen · bead sc-74", tone: "done", detail: "gc: reopened" });
+    expect(a.copy.view(host.now()).activity?.rows[0]).toMatchObject({ title: "Reopen · bead gc-45", tone: "done", detail: "gc: reopened" });
   });
 });
 
@@ -250,22 +232,22 @@ describe("the new-bead form", () => {
     await t.host.advance(3000);
     t.gc.override = (req) => (req.method === "POST" ? (req.path.endsWith("/beads") ? CREATED : SLUNG) : undefined);
     await t.click(a, (c) => c.openNewBead());
-    await t.click(a, (c) => c.chooseSlingTarget(4));
+    await t.click(a, (c) => c.chooseSlingTarget(2));
     expect(a.copy.view(t.host.now()).dialog).toEqual({
-      kind: "new-bead", agents: AGENTS, slingTo: "frontend/builder", slingToIndex: 4,
-      note: `Two gc calls: create the bead, then sling it to frontend/builder. A retry of the create reuses its key: gc deduplicates it within 30 min, not across a gc restart, and not after a gc-side error (gc then drops the key). ${SLING_MAY_ROUTE_TWICE}`,
+      kind: "new-bead", agents: AGENTS, slingTo: "scratch-rig/core.control-dispatcher", slingToIndex: 2,
+      note: `Two gc calls: create the bead, then sling it to scratch-rig/core.control-dispatcher. A retry of the create reuses its key: gc deduplicates it within 30 min, not across a gc restart, and not after a gc-side error (gc then drops the key). ${SLING_MAY_ROUTE_TWICE}`,
     });
     await t.click(a, (c) => c.createBead(form("fix login")));
     await t.host.advance(500);
     expect(t.posts("/beads")).toHaveLength(1);
-    expect(t.posts("/sling").map((r) => json(r.init.body))).toEqual([{ target: "frontend/builder", bead: "sc-74" }]);
+    expect(t.posts("/sling").map((r) => json(r.init.body))).toEqual([{ target: "scratch-rig/core.control-dispatcher", bead: "gc-45" }]);
     expect(a.copy.view(t.host.now()).activity?.rows.map((r) => [r.title, r.tone])).toEqual([
-      ["Sling to frontend/builder · bead sc-74", "done"],
+      ["Sling to scratch-rig/core.control-dispatcher · bead gc-45", "done"],
       ['New bead · new bead "fix login"', "done"],
     ]);
     // Choosing no agent again clears the target.
     await t.click(a, (c) => c.openNewBead());
-    await t.click(a, (c) => c.chooseSlingTarget(4));
+    await t.click(a, (c) => c.chooseSlingTarget(2));
     await t.click(a, (c) => c.chooseSlingTarget(null));
     expect(a.copy.view(t.host.now()).dialog).toMatchObject({ slingTo: null, slingToIndex: null, note: null });
   });

@@ -189,7 +189,7 @@ describe("wake first: no gc runtime is started under a herdr terminal", () => {
     expect(t.entry(a, id).state.kind).toBe("watching");
   });
 
-  test("an asleep session: wake (with its Idempotency-Key), poll at 0.5 s, 1 s, then every 2 s, open the tab once gc says running", async () => {
+  test("an asleep session: wake (no Idempotency-Key: gc takes none), poll at 0.5 s, 1 s, then every 2 s, open the tab once gc says running", async () => {
     let polls = 0;
     const t = setup("no-attach", () => ++polls >= 4);
     const a = await t.open();
@@ -197,7 +197,7 @@ describe("wake first: no gc runtime is started under a herdr terminal", () => {
     const id = await t.act(a);
     await t.host.advance(TICK_MS);
     expect(t.posts()).toHaveLength(1);
-    expect(t.posts()[0]?.init.headers["Idempotency-Key"]).toBe("key-1");
+    expect(t.posts()[0]?.init.headers["Idempotency-Key"]).toBeUndefined();
     expect(t.terminals.opened).toHaveLength(0);
     expect(t.row(a, id)?.detail).toContain("waiting for gc to report session sc-20 running");
     await t.host.advance(3500);
@@ -218,7 +218,7 @@ describe("wake first: no gc runtime is started under a herdr terminal", () => {
     await t.host.advance(5000);
     const s = t.entry(a, id).state;
     expect(s).toMatchObject({ kind: "failed", error: { kind: "attach-not-started", sessionId: "sc-20", reason: "wake-refused" } });
-    expect(s.kind === "failed" && s.error.kind === "attach-not-started" && s.error.detail).toContain("session sc-76 is closed");
+    expect(s.kind === "failed" && s.error.kind === "attach-not-started" && s.error.detail).toContain("session gc-48 is closed");
     expect(t.terminals.opened).toHaveLength(0);
     expect(t.sessionGets()).toHaveLength(1);
     expect(t.row(a, id)?.tone).toBe("failed");

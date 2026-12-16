@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ALL_DOMAINS, HANDLED_BY_NAME, SESSION_LIFECYCLE, invalidationFor, type Domain } from "../../../src/sync/invalidate.ts";
+import { ALL_DOMAINS, HANDLED_BY_NAME, invalidationFor, type Domain } from "../../../src/sync/invalidate.ts";
 import type { TypedEventStreamEnvelope } from "../../../src/gc/types.gen.ts";
 
 let seq = 100;
@@ -24,16 +24,10 @@ describe("event type → domains", () => {
     ["session.crashed", "sc-20", ["agents", "sessions"]],
     ["session.suspended", "sc-99", ["agents", "sessions"]],
     ["session.updated", undefined, ["agents", "sessions"]],
-    ["session.created", "sc-30", ["agents", "sessions"]],
-    ["session.created", undefined, ["agents", "sessions"]],
-    ["session.closed", "sc-20", ["agents", "pending", "sessions"]],
-    ["session.closed", undefined, ["agents", "pending", "sessions"]],
     ["request.result.session.create", "req-1", ["agents", "sessions"]],
     ["request.result.session.message", "req-1", ["agents", "sessions"]],
     ["request.failed", "req-1", ["agents", "sessions"]],
     ["worker.operation", "sc-20", ["agents", "sessions"]],
-    ["session.pending", "sc-20", ["pending"]],
-    ["session.pending_cleared", "sc-20", ["pending"]],
     ["bead.closed", "fe-9", ["inProgress", "ready"]],
     ["bead.created", "fe-9", ["inProgress", "ready"]],
     ["bead.updated", "fe-9", ["inProgress", "ready"]],
@@ -69,24 +63,7 @@ describe("event types handled by name", () => {
     const known = new Set(spec.components.schemas.TypedEventStreamEnvelopeCustom.properties.type.not.enum);
     expect(known.size).toBeGreaterThan(0);
     expect(HANDLED_BY_NAME.filter((t) => !known.has(t))).toEqual([]);
-    expect(HANDLED_BY_NAME).toContain("session.created");
-  });
-});
-
-describe("session lifecycle events (session.created, session.closed)", () => {
-  test("both are handled by name, not only by the session.* prefix", () => {
-    expect([...SESSION_LIFECYCLE].sort()).toEqual(["session.closed", "session.created"]);
-  });
-
-  test("a created session's bead event is not needed to refresh sessions", () => {
-    // sc-30 is not a known session yet: only session.created can surface it.
-    expect(domains(ev("session.created", "sc-30"))).toEqual(["agents", "sessions"]);
-  });
-
-  test("a closed session's pending prompt is refetched with it", () => {
-    expect(domains(ev("session.closed", "sc-6"), ev("bead.closed", "sc-6"))).toEqual([
-      "agents", "inProgress", "pending", "ready", "sessions",
-    ]);
+    expect(HANDLED_BY_NAME).toContain("request.failed");
   });
 });
 

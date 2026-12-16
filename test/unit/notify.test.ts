@@ -25,14 +25,14 @@ const none = { toasts: [], more: 0 };
 describe("the notifier", () => {
   test("the first list is the baseline; each new pair is toasted once", () => {
     const n = new NeedsYouNotifier("scratch");
-    expect(post(n, list(entry("sc-20", "r1")), 0)).toEqual(none);
-    const b = n.observe(list(entry("sc-20", "r1"), entry("sc-6", "r2", "question")), sessions, 1000);
-    expect(b).toEqual({ city: "scratch", toasts: [{ city: "scratch", session: "sc-6", requestId: "r2", label: "frontend/builder", kind: "question" }], more: 0 });
+    expect(post(n, list(entry("gc-38", "r1")), 0)).toEqual(none);
+    const b = n.observe(list(entry("gc-38", "r1"), entry("gc-28", "r2", "question")), sessions, 1000);
+    expect(b).toEqual({ city: "scratch", toasts: [{ city: "scratch", session: "gc-28", requestId: "r2", label: "canary.rec-mxpei3b1", kind: "question" }], more: 0 });
     // The same pairs again (a refetch, a resync after missed events, a reconnect): nothing.
-    expect(post(n, list(entry("sc-20", "r1"), entry("sc-6", "r2")), 2000)).toEqual(none);
+    expect(post(n, list(entry("gc-38", "r1"), entry("gc-28", "r2")), 2000)).toEqual(none);
     // Resolved, then back with the same request id (a list that was briefly partial): still nothing.
     expect(post(n, list(), 3000)).toEqual(none);
-    expect(post(n, list(entry("sc-6", "r2")), 4000)).toEqual(none);
+    expect(post(n, list(entry("gc-28", "r2")), 4000)).toEqual(none);
   });
 
   test("a list not fetched yet is not the baseline", () => {
@@ -191,24 +191,24 @@ describe("toasts from the shared store, under herdr's ownership rule", () => {
     await open("copy-2");
     await host.advance(6000);
     expect(posted()).toEqual([]);
-    pending.items = [entry("sc-20", "perm-1")];
-    gc.emit({ type: "session.pending", subject: "sc-20" });
+    pending.items = [entry("gc-38", "perm-1")];
+    gc.emit({ type: "session.updated", subject: "gc-38" });
     await host.advance(6000);
-    expect(posted()).toEqual(["sc-20/perm-1"]);
+    expect(posted()).toEqual(["gc-38/perm-1"]);
     expect(toasts.every((t) => t.owner === "copy-1" || t.owner === "copy-2")).toBe(true);
     await host.advance(30_000);
-    expect(posted()).toEqual(["sc-20/perm-1"]);
+    expect(posted()).toEqual(["gc-38/perm-1"]);
   });
 
   test("no toast storm after a resync (missed events) or a reconnect after an outage", async () => {
     const { host, gc, pending, open, posted } = setup();
-    pending.items = [entry("sc-20", "perm-1"), entry("sc-6", "q-1")];
+    pending.items = [entry("gc-38", "perm-1"), entry("gc-28", "q-1")];
     const a = await open("copy-1");
     await host.advance(6000);
     expect(posted()).toEqual([]); // already pending when the city was opened: the panel shows them
     // A gap in the events: every domain is refetched, including pending.
     gc.total = 500;
-    gc.emit({ type: "session.pending", subject: "sc-20" });
+    gc.emit({ type: "session.updated", subject: "gc-38" });
     gc.events = gc.events.map((e) => ({ ...e, seq: e.seq + 100 }));
     await host.advance(6000);
     expect(a.snapshot().events.resyncs).toBe(1);
@@ -229,7 +229,7 @@ describe("toasts from the shared store, under herdr's ownership rule", () => {
     const a = await open("copy-1");
     await host.advance(6000);
     await host.close("copy-1", () => a.unsubscribe());
-    pending.items = [entry("sc-20", "perm-1")];
+    pending.items = [entry("gc-38", "perm-1")];
     await open("copy-2");
     await host.advance(6000);
     expect(posted()).toEqual([]);
@@ -240,12 +240,12 @@ describe("toasts from the shared store, under herdr's ownership rule", () => {
     const a = await open("copy-1");
     await host.advance(6000);
     fail.next = "the toast mod is gone";
-    pending.items = [entry("sc-20", "perm-1")];
-    gc.emit({ type: "session.pending", subject: "sc-20" });
-    await host.advance(6000);
+    pending.items = [entry("gc-38", "perm-1")];
+    gc.emit({ type: "session.updated", subject: "gc-38" });
+    await host.advance(12_000);
     expect(posted()).toEqual([]);
     expect(a.snapshot().errors.map((e) => [e.source, e.error])).toContainEqual(["toasts", { kind: "listener-failed", message: "the toast mod is gone" }]);
     await host.advance(30_000);
-    expect(posted()).toEqual(["sc-20/perm-1"]);
+    expect(posted()).toEqual(["gc-38/perm-1"]);
   });
 });

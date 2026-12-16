@@ -106,7 +106,8 @@ describe("the used surface", () => {
 
   test("ops.ts exports nothing but the tested functions", () => {
     const tested = new Set(CASES.map(([name]) => name.split(" ")[0]!));
-    const exported = Object.entries(ops).filter(([, v]) => typeof v === "function").map(([k]) => k);
+    // isInfrastructure is a pure predicate on a bead, tested below
+    const exported = Object.entries(ops).filter(([k, v]) => typeof v === "function" && k !== "isInfrastructure").map(([k]) => k);
     expect(exported.filter((k) => !tested.has(k))).toEqual([]);
   });
 
@@ -115,5 +116,29 @@ describe("the used surface", () => {
     // @ts-expect-error index/wait are not part of pollEvents' query type
     await ops.pollEvents(c, C, { limit: 50, index: "9", wait: "24s" });
     expect(sent[0]!.url).toBe("http://127.0.0.1:8372/v0/city/my-city/events?limit=50");
+  });
+});
+
+describe("isInfrastructure: gc's own bookkeeping beads, by the fields gc sets", () => {
+  const bead = (extra: Partial<Parameters<typeof ops.isInfrastructure>[0]>) => ({ issue_type: "task", labels: [] as string[], ...extra });
+
+  test("session, message, molecule and gate beads", () => {
+    for (const t of ["session", "message", "molecule", "gate"]) expect(ops.isInfrastructure(bead({ issue_type: t }))).toBe(true);
+  });
+
+  test("order runs: the order-tracking and order-run:* labels", () => {
+    expect(ops.isInfrastructure(bead({ labels: ["order-tracking"] }))).toBe(true);
+    expect(ops.isInfrastructure(bead({ labels: ["exec", "order-run:gate-sweep"] }))).toBe(true);
+  });
+
+  test("workflow scaffolding and convoys: gc.step_ref, gc.kind, gc.synthetic metadata", () => {
+    expect(ops.isInfrastructure(bead({ metadata: { "gc.step_ref": "mol-do-work.drain" } }))).toBe(true);
+    expect(ops.isInfrastructure(bead({ metadata: { "gc.kind": "workflow" } }))).toBe(true);
+    expect(ops.isInfrastructure(bead({ issue_type: "convoy", metadata: { "gc.synthetic": "true" } }))).toBe(true);
+  });
+
+  test("a task is work, whatever its title or other labels and metadata say", () => {
+    expect(ops.isInfrastructure(bead({}))).toBe(false);
+    expect(ops.isInfrastructure(bead({ labels: ["p1", "ui"], metadata: { "gc.work_outcome": "shipped", "gc.routed_to": "worker" } }))).toBe(false);
   });
 });

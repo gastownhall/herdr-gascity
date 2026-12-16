@@ -5,12 +5,13 @@
 //
 // Every bead event that can move a bead onto, off or within the board
 // refreshes both board columns, so an event-confirmed column is never older
-// than gc's last word on it. A session's start and end are session.created
-// and session.closed; a closed session's pending prompt goes with it, so
-// session.closed also refreshes pending. `bead.*` on a known session's bead
-// still refreshes sessions (gc changes session beads without a session.*
-// event, e.g. metadata). gc emits no rig/agent suspension events, so those
-// show at the sweep.
+// than gc's last word on it. Every `session.*` event refreshes sessions and
+// agents; `bead.*` on a known session's bead still refreshes sessions (gc
+// changes session beads without a session.* event, e.g. metadata). gc v1.5.2
+// emits no pending-prompt events (session.pending / session.pending_cleared
+// are gone) and no session.created / session.closed, so the pending list is
+// refetched with the sessions poll (scheduler.ts), and rig/agent suspension
+// shows at the sweep.
 
 import type { TypedEventStreamEnvelope } from "../gc/types.gen.ts";
 
@@ -34,17 +35,12 @@ const SESSION_REFRESH = new Set(["request.failed", "worker.operation"]);
 /** Bead events that can move a bead onto, off or within the board's columns. */
 const BOARD_CHANGES = new Set(["bead.created", "bead.updated", "bead.closed", "bead.deleted", "bead.dead_assignee_reopened"]);
 
-const PENDING = new Set(["session.pending", "session.pending_cleared"]);
-
-/** A session starting or ending. */
-export const SESSION_LIFECYCLE: ReadonlySet<string> = new Set(["session.created", "session.closed"]);
-
 /**
  * Every event type handled by its exact name (not by a prefix): a test checks
  * each against gc's event names in the pinned spec, so a rename in gc fails it
  * at the next re-pin.
  */
-export const HANDLED_BY_NAME: readonly string[] = [...SESSION_REFRESH, ...BOARD_CHANGES, ...PENDING, ...SESSION_LIFECYCLE];
+export const HANDLED_BY_NAME: readonly string[] = [...SESSION_REFRESH, ...BOARD_CHANGES];
 
 /** Maps events (any order) to the refetches they call for. */
 export function invalidationFor(events: readonly TypedEventStreamEnvelope[], known: KnownIds): Invalidation {
@@ -52,13 +48,7 @@ export function invalidationFor(events: readonly TypedEventStreamEnvelope[], kno
   for (const e of events) {
     const t = e.type;
     const subject = e.subject;
-    if (PENDING.has(t)) {
-      inv.domains.add("pending");
-    } else if (SESSION_LIFECYCLE.has(t)) {
-      inv.domains.add("sessions");
-      inv.domains.add("agents");
-      if (t === "session.closed") inv.domains.add("pending");
-    } else if (t.startsWith("session.") || t.startsWith("request.result.session.") || SESSION_REFRESH.has(t)) {
+    if (t.startsWith("session.") || t.startsWith("request.result.session.") || SESSION_REFRESH.has(t)) {
       inv.domains.add("sessions");
       inv.domains.add("agents");
     } else if (t.startsWith("bead.")) {
