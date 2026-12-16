@@ -4,7 +4,8 @@
 //
 // The states, as the person sees them:
 //   sending  – the request is on its way (or queued in the fetch budget);
-//   polling  – gc accepted it (202) and the mod is asking for its outcome;
+//   polling  – gc accepted it (202) and the mod is looking for its outcome
+//              on the city's event feed;
 //   watching – gc answered and the action goes on in steps of its own (open
 //              terminal: wait until gc says the session runs, open the tab,
 //              confirm it in herdr's terminal list), each from its copy's ticks;
@@ -22,6 +23,7 @@
 
 import type { GcClient } from "../gc/client.ts";
 import type { GcError } from "../gc/errors.ts";
+import type { RequestOperation } from "../gc/events.ts";
 import type { OperationId } from "../gc/operations.gen.ts";
 import type { Result } from "../result.ts";
 import type { Domain } from "../sync/invalidate.ts";
@@ -35,11 +37,6 @@ export type ActionKind =
   | "session.close"
   | "session.kill"
   | "session.kill-force"
-  | "session.pin"
-  | "session.unpin"
-  /** Keep-awake's own pin and its release: never a person's, so never a takeover (see sync/keepAwake.ts). */
-  | "session.keep-awake"
-  | "session.keep-awake-release"
   | "session.submit"
   | "session.interrupt"
   | "session.message"
@@ -77,7 +74,8 @@ export interface Confirmation {
  */
 export type Sent =
   | { kind: "done"; detail: string; created?: string }
-  | { kind: "accepted"; requestId: string; afterSeq: string }
+  /** `afterSeq`: the city's event seq when gc accepted it; its outcome is an event after that. */
+  | { kind: "accepted"; requestId: string; afterSeq: number; operation: RequestOperation }
   /** `wrote`: gc already accepted a change for this action (open terminal's wake); false when nothing was sent to change. */
   | { kind: "watch"; watch: Watch; wrote: boolean };
 
@@ -168,7 +166,8 @@ export type ActionState =
   | {
     kind: "polling";
     requestId: string;
-    afterSeq: string;
+    operation: RequestOperation;
+    afterSeq: number;
     acceptedAt: number;
     polls: number;
     /** When the next outcome poll is due. */

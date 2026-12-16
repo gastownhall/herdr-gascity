@@ -128,7 +128,6 @@ export interface ProbeBody {
     session: string;
     status: string;
     output: string | null;
-    wake_reasons: string;
     pending: unknown;
   };
   /** The city's actions, newest first, with their state and gc's request id. */
@@ -213,7 +212,6 @@ export function probeDocument(input: ProbeInput): ProbeBody {
       session: detail.id,
       status: detail.status.label,
       output: detail.output.text,
-      wake_reasons: detail.wakeReasons,
       // The cleaned prompt the pane shows; the raw answer values stay out of the file.
       pending: detail.pending.kind === "prompt"
         ? { kind: "prompt", requestId: detail.pending.requestId, promptKind: detail.pending.promptKind, prompt: detail.pending.prompt, options: detail.pending.options }

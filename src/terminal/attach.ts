@@ -231,7 +231,7 @@ export function openTerminal(binding: TerminalBinding, name: string, deps: OpenD
       case "not-running":
         break;
     }
-    const woke = await ops.wakeSession(c, city, id, key);
+    const woke = await ops.wakeSession(c, city, id);
     if (!woke.ok) {
       // An unknown outcome may have woken it: the log says so and offers a same-key retry.
       if (woke.error.kind === "outcome-unknown") return woke;

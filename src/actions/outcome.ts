@@ -20,16 +20,26 @@
 //
 // When the owner goes, a request it still had queued is dropped (never sent:
 // "not-sent"); one in flight can no longer be observed ("unknown"); and an
-// accepted request's outcome is a read gc serves by request id, so the next
-// tick of any surviving copy takes over polling it.
+// accepted request's outcome is an event on the city's feed that any copy can
+// read, so the next tick of any surviving copy takes over polling it.
+//
+// A 202 request's outcome is an event gc appends to the city's event feed
+// after accepting it: `request.result.session.<op>` or `request.failed`, with
+// the request id in its payload (gc/events.ts). The ledger polls the newest
+// events of those two types, no index, so the read never blocks. gc cannot
+// say "unknown" itself any more: an outcome is unknown here when no event
+// named the request within OUTCOME_POLL_LIMIT_MS, or when the page was full of
+// newer events and the request's own may have been left out. Either way the
+// action is never retried by the mod, only by the person (below).
 //
 // Nothing here retries. A retry is a person's explicit act (retry), allowed
 // after a definite failure or a request that was never sent, or after an
 // unknown outcome once the affected state has been refetched by a request
 // started after it became unknown (retryGate). After an unknown outcome a
 // retry reuses the action's Idempotency-Key, so gc can deduplicate it where it
-// declares the header (gc keeps keys in memory for 30 minutes; a gc restart
-// forgets them); where it does not, the retry is a new request.
+// declares the header (at v1.5.2 only bead create; gc keeps keys in memory
+// for 30 minutes and a gc restart forgets them); where it does not, the retry
+// is a new request.
 //
 // A watched action (activity.ts Watch: open terminal) goes on after gc's
 // answer in steps of its own. Each step starts only from a tick of the copy
@@ -46,14 +56,12 @@
 // other way leaves its follow-up unsent; it is sent when a retry of the first
 // is done. Retrying the follow-up never repeats the first.
 
-import { outcomeFailure, type GcError } from "../gc/errors.ts";
+import type { GcError } from "../gc/errors.ts";
 import type { GcClient } from "../gc/client.ts";
-import { decodeValue, isUnrecognized } from "../gc/decode.ts";
-import * as ops from "../gc/ops.ts";
 import {
-  SessionCreateSucceededPayloadSchema, SessionMessageSucceededPayloadSchema, SessionSubmitSucceededPayloadSchema,
-} from "../gc/schemas.gen.ts";
-import type { RequestOutcome } from "../gc/types.gen.ts";
+  FAILED_EVENT, OUTCOME_EVENT_LIMIT, RESULT_EVENT, failedOutcome, findRequestEvent, succeededDetail, type RequestOperation,
+} from "../gc/events.ts";
+import * as ops from "../gc/ops.ts";
 import { err, ok, type Result } from "../result.ts";
 import { errorText } from "../vm/errorText.ts";
 import { backsOff } from "../sync/backoff.ts";
@@ -70,7 +78,7 @@ import {
 export const OUTCOME_POLL_DELAYS_MS: readonly number[] = [500, 1000, 2000];
 /** …then this between polls… */
 export const OUTCOME_POLL_EVERY_MS = 2000;
-/** …until this long after gc accepted the request: then the outcome is unknown. */
+/** …until this long after gc accepted the request: then the outcome is unknown (no event named it). */
 export const OUTCOME_POLL_LIMIT_MS = 120_000;
 /**
  * A request still unanswered this long after it was started is unknown. The
@@ -141,28 +149,6 @@ export function retryGate(entry: ActionEntry, snapshot: CitySnapshot): RetryGate
   return { allowed: true };
 }
 
-/** What a succeeded 202 request did, from gc's typed result payload. */
-export function successDetail(outcome: RequestOutcome): string {
-  const op = outcome.operation;
-  const payload = outcome.event?.payload;
-  if (isUnrecognized(op)) return "succeeded";
-  if (op === "session.create") {
-    const p = decodeValue(SessionCreateSucceededPayloadSchema, payload, "get-request-outcome", "event.payload");
-    if (!p.ok) return unreadable(p.error);
-    const alias = p.value.session.alias;
-    return `created session ${p.value.session.id}${alias !== undefined && alias !== "" ? ` (${alias})` : ""}`;
-  }
-  const p = op === "session.submit"
-    ? decodeValue(SessionSubmitSucceededPayloadSchema, payload, "get-request-outcome", "event.payload")
-    : decodeValue(SessionMessageSucceededPayloadSchema, payload, "get-request-outcome", "event.payload");
-  if (!p.ok) return unreadable(p.error);
-  return p.value.queued ? "queued: the session gets it when it next runs" : "delivered";
-}
-
-function unreadable(e: Extract<GcError, { kind: "decode" }>): string {
-  return `succeeded (gc's result could not be read: ${e.issues.join("; ")})`;
-}
-
 /** A version 4 UUID for Idempotency-Key: the host's crypto.randomUUID when it has one. */
 export function newIdempotencyKey(random: () => number = Math.random): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
@@ -181,6 +167,13 @@ function unknown(requestId: string | null, operationId: string, cause: OutcomeUn
 function pollDelay(polls: number): number {
   return OUTCOME_POLL_DELAYS_MS[polls] ?? OUTCOME_POLL_EVERY_MS;
 }
+
+/** What a poll of the event feed found for a request; null: nothing yet. */
+type Outcome =
+  | { kind: "succeeded"; detail: string }
+  | { kind: "failed"; error: Extract<GcError, { kind: "outcome-failed" }> }
+  /** The newest events of its type all postdate the request, and the page was full: its own may have been left out. */
+  | { kind: "missed" };
 
 /** One city's actions and their outcomes. */
 export class ActionLedger {
@@ -278,7 +271,7 @@ export class ActionLedger {
       if (rec.owner !== owner) continue;
       const s = rec.state;
       if (s.kind === "polling") {
-        // gc serves the outcome by request id: a surviving copy's tick polls it next.
+        // The outcome is an event any copy can read: a surviving copy's tick polls it next.
         // The closed copy's poll in flight never settles; its slot is reclaimed.
         this.deps.dropQueued(rec.group);
         rec.owner = null;
@@ -352,7 +345,7 @@ export class ActionLedger {
       return;
     }
     rec.state = {
-      kind: "polling", requestId: sent.requestId, afterSeq: sent.afterSeq, acceptedAt: now, polls: 0,
+      kind: "polling", requestId: sent.requestId, operation: sent.operation, afterSeq: sent.afterSeq, acceptedAt: now, polls: 0,
       nextAt: now + pollDelay(0), inFlight: false, lastError: null,
     };
     this.commit();
@@ -362,13 +355,34 @@ export class ActionLedger {
     const token = rec.token;
     rec.state = { ...s, inFlight: true };
     this.commit();
-    ops.getRequestOutcome(this.deps.client("events", rec.group), this.deps.city, s.requestId, s.afterSeq).then(
+    this.outcomeOf(this.deps.client("events", rec.group), s.requestId, s.operation, s.afterSeq).then(
       (r) => this.polled(rec, token, r),
-      (cause: unknown) => this.polled(rec, token, err(unknown(s.requestId, "get-request-outcome", "unreadable-response", [String(cause)]))),
+      (cause: unknown) => this.polled(rec, token, err(unknown(s.requestId, rec.spec.operationId, "unreadable-response", [String(cause)]))),
     );
   }
 
-  private polled(rec: ActionRecord, token: number, r: Result<RequestOutcome, GcError>): void {
+  /**
+   * Reads the feed for request `requestId`'s outcome: its failure first, then
+   * its success (an event type each, newest first). Null while neither is
+   * there yet.
+   */
+  private async outcomeOf(c: GcClient, requestId: string, operation: RequestOperation, afterSeq: number): Promise<Result<Outcome | null, GcError>> {
+    let missed = false;
+    for (const type of [FAILED_EVENT, RESULT_EVENT[operation]]) {
+      const r = await ops.pollEvents(c, this.deps.city, { limit: OUTCOME_EVENT_LIMIT, type });
+      if (!r.ok) return r;
+      const found = findRequestEvent(r.value.items, OUTCOME_EVENT_LIMIT, type, requestId, afterSeq);
+      if (found.event !== null) {
+        if (type !== FAILED_EVENT) return ok({ kind: "succeeded", detail: succeededDetail(operation, found.event) });
+        const failed = failedOutcome(found.event);
+        return failed.ok ? ok({ kind: "failed", error: failed.value }) : failed;
+      }
+      missed ||= found.missed;
+    }
+    return ok(missed ? { kind: "missed" } : null);
+  }
+
+  private polled(rec: ActionRecord, token: number, r: Result<Outcome | null, GcError>): void {
     const s = rec.state;
     if (!this.live(rec, token) || s.kind !== "polling") return;
     const now = this.deps.clock.now();
@@ -384,19 +398,16 @@ export class ActionLedger {
       return;
     }
     const outcome = r.value;
-    const failure = outcomeFailure(outcome);
-    if (failure?.kind === "outcome-failed") {
-      this.resolve(rec, { kind: "failed", at: now, error: failure });
-    } else if (failure?.kind === "outcome-unknown") {
-      this.resolve(rec, { kind: "unknown", at: now, error: { ...failure, operationId: rec.spec.operationId } });
-    } else if (failure !== null) {
-      this.resolve(rec, { kind: "unknown", at: now, error: unknown(s.requestId, rec.spec.operationId, "unreadable-response", [describe(failure)]) });
-    } else if (outcome.state === "succeeded") {
-      this.resolve(rec, { kind: "done", at: now, detail: successDetail(outcome), requestId: s.requestId, wrote: true });
-      this.startFollowUp(rec, undefined);
-    } else {
+    if (outcome === null) {
       rec.state = { ...next, lastError: null };
       this.commit();
+    } else if (outcome.kind === "failed") {
+      this.resolve(rec, { kind: "failed", at: now, error: outcome.error });
+    } else if (outcome.kind === "missed") {
+      this.resolve(rec, { kind: "unknown", at: now, error: unknown(s.requestId, rec.spec.operationId, "outcome-events-missed") });
+    } else {
+      this.resolve(rec, { kind: "done", at: now, detail: outcome.detail, requestId: s.requestId, wrote: true });
+      this.startFollowUp(rec, undefined);
     }
   }
 

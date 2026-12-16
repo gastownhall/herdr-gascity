@@ -3,11 +3,12 @@
 //   1. a pending interaction (from the city's /pending list) → needs you;
 //   2. a lifecycle state other than "active" (suspended, asleep, …) → that
 //      state with gc's reason: a session that is not live is not working;
-//   3. program_status.state → that state (+ kind, progress, app);
-//   4. no program_status → the transcript's activity ("in-turn" → working,
-//      "idle" → idle), marked "(transcript)";
-//   5. neither → unknown. gc's contract: an absent program_status means
-//      unknown, never idle.
+//   3. the state of the agent the session belongs to (gc derives it from the
+//      session's turn and its active bead: working, waiting, idle, blocked,
+//      error), when the session has an agent;
+//   4. no agent → the transcript's activity ("in-turn" → working, "idle" →
+//      idle), marked "(transcript)";
+//   5. neither → unknown: gc leaves `activity` out when it does not know.
 // A roll-up (agent row, rig) takes the most urgent child, as herdr's own
 // agent roll-up does (blocked > working > idle).
 // Values this pin does not know are shown raw and flagged (`unrecognized`)
@@ -17,7 +18,7 @@ import { isUnrecognized, type Drift } from "../gc/decode.ts";
 import type { AgentResponse, SessionResponse } from "../gc/types.gen.ts";
 import { cleanLine } from "./sanitize.ts";
 
-export type StatusKind = "needs-you" | "blocked" | "error" | "working" | "done" | "idle" | "unknown" | "lifecycle";
+export type StatusKind = "needs-you" | "blocked" | "error" | "working" | "idle" | "unknown" | "lifecycle";
 
 /** A status chip. */
 export interface Status {
@@ -25,7 +26,7 @@ export interface Status {
   /** The chip's text. */
   label: string;
   /** Which of gc's fields decided it. */
-  source: "pending" | "lifecycle" | "program" | "transcript" | "none";
+  source: "pending" | "lifecycle" | "agent" | "transcript" | "none";
   /** Progress, app, gc's reason; null when there is nothing to add. */
   detail: string | null;
   /** A value this pin does not know ("<field> <raw>"), for the diagnostics. */
@@ -33,7 +34,7 @@ export interface Status {
 }
 
 /** The session fields the status reads. */
-export type StatusInput = Pick<SessionResponse, "state" | "running" | "reason" | "program_status" | "activity">;
+export type StatusInput = Pick<SessionResponse, "state" | "running" | "reason" | "activity">;
 
 /** A pending interaction from the city's /pending list. */
 export interface PendingMark {
@@ -56,27 +57,29 @@ const LIFECYCLE: Readonly<Record<string, string>> = {
 const ACTIVE = "active";
 
 const URGENCY: Readonly<Record<StatusKind, number>> = {
-  "needs-you": 0, blocked: 1, error: 2, working: 3, done: 4, idle: 5, unknown: 6, lifecycle: 7,
+  "needs-you": 0, blocked: 1, error: 2, working: 3, idle: 4, unknown: 5, lifecycle: 6,
 };
 
 function status(kind: StatusKind, label: string, source: Status["source"], detail: string | null = null, unrecognized: string | null = null): Status {
   return { kind, label: cleanLine(label), source, detail: detail === null ? null : cleanLine(detail), unrecognized: unrecognized === null ? null : cleanLine(unrecognized) };
 }
 
-function drift(value: Drift<string>): string {
-  return isUnrecognized(value) ? value.raw : value;
-}
-
-function fromProgram(p: NonNullable<SessionResponse["program_status"]>): Status {
-  const details: string[] = [];
-  if (p.progress !== undefined) details.push(`${p.progress}%`);
-  if (p.app !== undefined && p.app !== "") details.push(p.app);
-  const detail = details.length > 0 ? details.join(" · ") : null;
-  if (isUnrecognized(p.state)) return status("unknown", `unknown (${p.state.raw})`, "program", detail, `program_status.state ${p.state.raw}`);
-  const kind = p.kind === undefined ? null : drift(p.kind);
-  const unrecognized = p.kind !== undefined && isUnrecognized(p.kind) ? `program_status.kind ${p.kind.raw}` : null;
-  const label = kind === null ? p.state : `${p.state} (${kind})`;
-  return status(p.state, label, "program", detail, unrecognized);
+/**
+ * What gc says a running agent is doing. "waiting" is gc's word for an agent
+ * with an active bead and no recent activity: shown as itself, ranked as idle.
+ */
+function fromAgentState(a: Pick<AgentResponse, "state">, detail: string | null): Status {
+  switch (a.state) {
+    case "working":
+    case "idle":
+    case "blocked":
+    case "error":
+      return status(a.state, a.state, "agent", detail);
+    case "waiting":
+      return status("idle", "waiting", "agent", detail);
+    default:
+      return status("unknown", `unknown (${a.state})`, "agent", detail, `agent state ${a.state}`);
+  }
 }
 
 function fromActivity(activity: string | undefined, detail: string | null): Status {
@@ -86,20 +89,15 @@ function fromActivity(activity: string | undefined, detail: string | null): Stat
   return status("unknown", "unknown", "none", detail);
 }
 
-/** What a live program says about itself: program_status, else the transcript, else unknown. */
-function liveStatus(x: Pick<StatusInput, "program_status" | "activity">, detail: string | null = null): Status {
-  if (x.program_status !== undefined) return fromProgram(x.program_status);
-  return fromActivity(x.activity, detail);
-}
-
-/** A session's chip; `pending` from the city's /pending list. */
-export function sessionStatus(s: StatusInput, pending: PendingMark | null): Status {
+/** A session's chip; `pending` from the city's /pending list, `owner` the agent the session belongs to, if gc lists one. */
+export function sessionStatus(s: StatusInput, pending: PendingMark | null, owner?: Pick<AgentResponse, "state" | "running">): Status {
   if (pending !== null) return status("needs-you", `needs you (${pending.kind})`, "pending");
   if (s.state !== ACTIVE) {
     const known = LIFECYCLE[s.state];
     return status("lifecycle", known ?? s.state, "lifecycle", s.reason ?? null, known === undefined ? `state ${s.state}` : null);
   }
-  return liveStatus(s);
+  if (owner?.running) return fromAgentState(owner, null);
+  return fromActivity(s.activity, null);
 }
 
 /** The chip of an agent that has no sessions listed. */
@@ -107,8 +105,7 @@ export function agentStatus(a: AgentResponse): Status {
   if (a.suspended) return status("lifecycle", "suspended", "lifecycle", a.unavailable_reason ?? null);
   if (!a.running) return status("lifecycle", LIFECYCLE[a.state] ?? "not running", "lifecycle", a.unavailable_reason ?? null);
   const unavailable = !a.available ? `unavailable${a.unavailable_reason ? `: ${a.unavailable_reason}` : ""}` : null;
-  const live = liveStatus(a, unavailable);
-  return unavailable !== null && live.detail === null ? { ...live, detail: cleanLine(unavailable) } : live;
+  return fromAgentState(a, unavailable);
 }
 
 /** Lower is more urgent. */
@@ -121,4 +118,19 @@ export function mostUrgent(list: readonly Status[]): Status | null {
   let best: Status | null = null;
   for (const s of list) if (best === null || urgency(s) < urgency(best)) best = s;
   return best;
+}
+
+/**
+ * Finds the agent a session belongs to. A pool agent's instance is named
+ * after its session (gc lists `claude-gc-wisp-ab12`, whose session name is the
+ * session's), a configured agent after the session's template.
+ */
+export function ownerOf(agents: readonly AgentResponse[]): (s: Pick<SessionResponse, "template" | "session_name">) => AgentResponse | undefined {
+  const byName = new Map<string, AgentResponse>();
+  const bySession = new Map<string, AgentResponse>();
+  for (const a of agents) {
+    byName.set(a.name, a);
+    if (a.session !== undefined) bySession.set(a.session.name, a);
+  }
+  return (s) => bySession.get(s.session_name) ?? byName.get(s.template);
 }

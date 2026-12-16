@@ -23,7 +23,7 @@ import { View } from "gpui-kit";
 import { InputState } from "gpui-base";
 import {
   closeWindow, execGcStatus, hostFetch, logError, missingHostExports, nextCommand, openAttachTab, postNeedsYou, probeIo, readExecLog,
-  readFocusTarget, readHerdrVersion, readOwnPins, writeOwnPins, readLastCity, readProbeEnabled, readProps, readSharedSettings, readSupervisorConfig, readTerminalScene,
+  readFocusTarget, readHerdrVersion, readLastCity, readProbeEnabled, readProps, readSharedSettings, readSupervisorConfig, readTerminalScene,
   readTheme, readVisibility, rememberCity, selectTab, setProbeEnabled, setWindowOpen, storeGcBin,
 } from "./host.ts";
 import { sharedCommandBook } from "./commandBook.ts";
@@ -73,7 +73,6 @@ function registry(): SyncRegistry {
     fetch: hostFetch,
     onError: (key, entry) => logError(`gascity: ${key.city}: ${entry.source}: ${syncErrorText(entry.error)}`),
     onNeedsYou: postNeedsYou,
-    pins: { read: readOwnPins, write: writeOwnPins },
   }));
 }
 
@@ -148,11 +147,6 @@ function createBead(copy: CopyController, inputs: PanelInputs): void {
   for (const i of [inputs.beadTitle, inputs.beadDescription, inputs.beadPriority, inputs.beadLabels]) i.set_value("");
 }
 
-/** Closes the form's bead with the typed reason; once sent, the reason is cleared. */
-function closeBead(copy: CopyController, inputs: PanelInputs): void {
-  if (copy.closeBead(inputs.closeReason.value())) inputs.closeReason.set_value("");
-}
-
 /** Empties the send box after a send: its next text is a new draft. */
 function clearBox(message: InputState, box: SendBox): void {
   message.set_value("");
@@ -171,7 +165,6 @@ function inputsFor(copy: CopyController, box: SendBox): PanelInputs {
   const beadDescription = InputState.new({ placeholder: "description (optional)" });
   const beadPriority = InputState.new({ placeholder: "priority, e.g. 2 (optional)" });
   const beadLabels = InputState.new({ placeholder: "labels, comma-separated (optional)" });
-  const closeReason = InputState.new({ placeholder: "close reason (optional)" });
   message.on("change", () => {
     if (message.value().trim() === "") box.typedFor = null;
     else box.typedFor ??= copy.selectedSession();
@@ -184,13 +177,9 @@ function inputsFor(copy: CopyController, box: SendBox): PanelInputs {
     if (copy.createSession(alias.value())) alias.set_value("");
     cx.notify();
   });
-  const inputs: PanelInputs = { message, alias, beadTitle, beadDescription, beadPriority, beadLabels, closeReason };
+  const inputs: PanelInputs = { message, alias, beadTitle, beadDescription, beadPriority, beadLabels };
   beadTitle.on("submit", (_, cx) => {
     createBead(copy, inputs);
-    cx.notify();
-  });
-  closeReason.on("submit", (_, cx) => {
-    closeBead(copy, inputs);
     cx.notify();
   });
   return inputs;
@@ -207,7 +196,6 @@ function uiFor(state: Extract<Copy, { kind: "ready" }>, inputs: PanelInputs | nu
     retry: () => {
       cx.spawn((task) => state.copy.retry(taskOf(task)));
     },
-    closeReason: (reason) => inputs?.closeReason.set_value(reason),
     beadTitle: (title) => inputs?.beadTitle.set_value(title),
   };
 }
@@ -303,10 +291,6 @@ function actionsFor(state: Extract<Copy, { kind: "ready" }>, inputs: PanelInputs
       copy.requestCloseBead();
       cx.notify();
     },
-    closeBead: (cx) => {
-      if (inputs !== null) closeBead(copy, inputs);
-      cx.notify();
-    },
     reopenBead: (cx) => {
       copy.reopenBead();
       cx.notify();
@@ -342,7 +326,7 @@ export default class GasCity extends View {
     if (state.kind !== "ready") return;
     const inputs = inputsFor(state.copy, state.box);
     this.inputs = inputs;
-    const boxes = [inputs.message, inputs.alias, inputs.beadTitle, inputs.beadDescription, inputs.beadPriority, inputs.beadLabels, inputs.closeReason];
+    const boxes = [inputs.message, inputs.alias, inputs.beadTitle, inputs.beadDescription, inputs.beadPriority, inputs.beadLabels];
     state.drafts.any = () => boxes.some((b) => b.value().trim() !== "");
     if (typeof cx.focus_handle === "function") state.focus.handle = cx.focus_handle();
     if (state.overlay !== null) {

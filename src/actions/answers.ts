@@ -1,17 +1,13 @@
 // How the answers of gc's synchronous action endpoints read in the activity
-// log: gc's status word, plus what gc adds (a replayed request, a rig
-// action's stopped and failed sessions).
+// log: gc's status word, plus what gc adds (a rig action's stopped and failed
+// sessions).
 
+import { cursorSeq, type RequestOperation } from "../gc/events.ts";
 import type * as T from "../gc/types.gen.ts";
 
-/** "gc: ok", "gc: ok (replayed)". */
-export function statusDetail(body: { status: string; replayed?: boolean | undefined }): string {
-  return `gc: ${body.status}${body.replayed ? " (replayed: gc had already done it)" : ""}`;
-}
-
-/** A pin/unpin answer: the session as gc now has it. */
-export function sessionDetail(s: T.SessionResponse): string {
-  return `gc: session ${s.id} ${s.state}${s.running ? ", running" : ""}`;
+/** "gc: ok". */
+export function statusDetail(body: { status: string }): string {
+  return `gc: ${body.status}`;
 }
 
 /** A rig action's answer, with the sessions it stopped and the ones it could not. */
@@ -22,7 +18,7 @@ export function rigDetail(body: T.RigActionBody): string {
   return parts.join("; ");
 }
 
-/** A 202 answer with a request to follow. */
-export function accepted(body: T.AsyncAcceptedBody) {
-  return { kind: "accepted" as const, requestId: body.request_id, afterSeq: body.event_cursor };
+/** A 202 answer with a request to follow on the event feed. */
+export function accepted(body: T.AsyncAcceptedBody, operation: RequestOperation) {
+  return { kind: "accepted" as const, requestId: body.request_id, afterSeq: cursorSeq(body.event_cursor), operation };
 }

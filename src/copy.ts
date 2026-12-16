@@ -47,7 +47,7 @@ import type { ActionSpec } from "./actions/activity.ts";
 import { agentResume, agentSuspend } from "./actions/agent.ts";
 import { rigResume, rigSuspend } from "./actions/rig.ts";
 import {
-  sessionClose, sessionKill, sessionMessage, sessionNew, sessionPin, sessionRespond, sessionStop, sessionSubmit, sessionSuspend, sessionUnpin,
+  sessionClose, sessionKill, sessionMessage, sessionNew, sessionRespond, sessionStop, sessionSubmit, sessionSuspend,
   sessionWake,
 } from "./actions/session.ts";
 import { CommandBook, type CommandEntry } from "./commandBook.ts";
@@ -122,8 +122,6 @@ export interface CommandUi {
   focusKeyboard(): boolean;
   /** "Retry now", run in a task of this copy. */
   retry(): void;
-  /** Types `reason` into the close form's reason box. */
-  closeReason(reason: string): void;
   /** Types `title` into the new-bead form's title box. */
   beadTitle(title: string): void;
 }
@@ -148,9 +146,7 @@ export type DialogModel =
   | { kind: "pick"; question: string; detail: string; choices: string[] }
   | { kind: "new-session"; agent: string }
   /** The new-bead form: the agents it may be slung to, the chosen one, and what creating it then does. */
-  | { kind: "new-bead"; agents: string[]; slingTo: string | null; slingToIndex: number | null; note: string | null }
-  /** Close the open bead, with a reason typed in the form. */
-  | { kind: "close-bead"; question: string; detail: string };
+  | { kind: "new-bead"; agents: string[]; slingTo: string | null; slingToIndex: number | null; note: string | null };
 
 /** The new-bead form's fields, as typed. */
 export interface BeadForm {
@@ -250,7 +246,6 @@ export class CopyController {
   /** The new-bead form: the agents listed when it opened (gc's names), and the chosen one's index. */
   private beadForm: { agents: string[]; slingTo: number | null } | null = null;
   /** The close-bead form, for this bead (gc's id). */
-  private closingBead: { id: string } | null = null;
   private notice: string | null = null;
   /** City-scoped errors already fed to the machine (each failure is a new object). */
   private applied = new WeakSet<object>();
@@ -319,8 +314,7 @@ export class CopyController {
     this.followDetail();
     this.followBead();
     // Ticked once the copy's watches are placed: a new store (gc restarted, or
-    // the city switched away and back) sees the open pane before its first
-    // tick, so keep-awake keeps the pane's pin instead of releasing it.
+    // the city switched away and back) sees the open pane before its first tick.
     this.city?.tick();
 
     const s = this.city?.snapshot();
@@ -342,7 +336,6 @@ export class CopyController {
     const signature = [
       this.machineVersion(), this.citiesRev, this.city?.snapshot().rev ?? -1, this.city?.activity().rev ?? -1, this.onScreen, this.selected,
       this.selectedBead, this.notice ?? "", this.gascityTabs.join(","), this.focusShown?.session ?? "", this.focusNext?.session ?? "",
-      this.selected !== null ? JSON.stringify(this.city?.keepAwake(this.selected) ?? null) : "",
     ].join("|");
     if (signature === this.signature) return false;
     this.signature = signature;
@@ -379,7 +372,7 @@ export class CopyController {
       agents,
       board,
       beadDetail: s ? beadDetailModel({ snapshot: s, now, selected: this.selectedBead }) : { kind: "none" },
-      detail: s ? detailModel({ snapshot: s, now, selected: this.selected, keepAwake: this.selected !== null ? this.city?.keepAwake(this.selected) ?? null : null }) : { kind: "none" },
+      detail: s ? detailModel({ snapshot: s, now, selected: this.selected }) : { kind: "none" },
       activity: this.city ? activityModel(this.city.activity(), s, now) : null,
       dialog: this.dialog(),
       notice: this.notice,
@@ -574,25 +567,15 @@ export class CopyController {
     });
   }
 
-  /** Close… on the open bead: opens the close form (a reason, then Close). */
+  /** Close… on the open bead: asks first. */
   requestCloseBead(): void {
     this.requestCloseBeadFor(this.selectedBead);
   }
 
-  /** Close… on bead `bead`: opens the close form (the open bead's button, and the bead-close command). */
+  /** Close… on bead `bead` (the open bead's button, and the bead-close command): asks first. */
   requestCloseBeadFor(bead: string | null): void {
     const id = this.beadRef(bead);
-    if (id === null) return;
-    this.clearDialogs();
-    this.closingBead = { id };
-  }
-
-  /** Closes the bead of the close form with `reason` (blank: none). Returns whether it was sent. */
-  closeBead(reason: string): boolean {
-    const c = this.closingBead;
-    if (!c) return false;
-    this.closingBead = null;
-    return this.send(beadClose(c.id, reason));
+    if (id !== null) this.request(beadClose(id));
   }
 
   /** Reopens the open bead. */
@@ -648,7 +631,7 @@ export class CopyController {
   /**
    * Opens session `id`'s terminal (the Open terminal button, the t key and
    * the attach command): refused unless gc lists the session in the running
-   * city this copy shows and its transport has a terminal to attach to.
+   * city this copy shows.
    * Returns whether it was sent.
    */
   openTerminal(id: string | null): boolean {
@@ -662,7 +645,7 @@ export class CopyController {
     if (!settings.ok) return this.refuse(errorText(settings.error));
     const binding = resolveBinding({ session, cityPath: state.city.path, gcBin: settings.value.gcBin, gcVersion: state.endpoint.version });
     if (!binding.ok) return this.refuse(binding.error);
-    const name = `${session.agent_name ?? session.template}/${session.id}`;
+    const name = `${session.template}/${session.id}`;
     return this.send(openTerminalSpec(binding.value, name, { host: this.deps.host.terminal, clock: this.deps.clock }));
   }
 
@@ -817,9 +800,7 @@ export class CopyController {
         return "sent";
       case "wake":
       case "suspend":
-      case "stop":
-      case "pin":
-      case "unpin": {
+      case "stop": {
         const id = this.resolveSession(c.session);
         if (id !== null) this.request(SESSION_SPECS[c.verb](id));
         return "sent";
@@ -891,13 +872,8 @@ export class CopyController {
       }
       case "bead-close":
         this.requestCloseBeadFor(c.bead);
-        if (this.closingBead === null) return "";
-        if (!c.confirm) {
-          ui.closeReason(c.reason);
-          return "asked";
-        }
-        this.closeBead(c.reason);
-        return "sent";
+        if (this.confirming === null) return "";
+        return this.answerAsked(c.confirm, 0);
       case "bead-reopen":
         this.reopenBeadFor(c.bead);
         return "sent";
@@ -1056,7 +1032,6 @@ export class CopyController {
     this.confirming = null;
     this.creating = null;
     this.beadForm = null;
-    this.closingBead = null;
   }
 
   /** The city's agents by gc's qualified names, in gc's order. */
@@ -1117,13 +1092,6 @@ export class CopyController {
         note: target === null
           ? null
           : `Two gc calls: create the bead, then sling it to ${target}. A retry of the create reuses its key: gc deduplicates it within 30 min, not across a gc restart, and not after a gc-side error (gc then drops the key). ${SLING_MAY_ROUTE_TWICE}`,
-      };
-    }
-    if (this.closingBead) {
-      return {
-        kind: "close-bead",
-        question: cleanLine(`Close bead ${this.closingBead.id}?`),
-        detail: "gc closes the bead with the reason below as its close reason (blank: none). Reopen brings it back.",
       };
     }
     const c = this.confirming;
@@ -1322,7 +1290,7 @@ export class CopyController {
 }
 
 /** The session actions a command names by verb, built as the detail pane's buttons build them. */
-const SESSION_SPECS = { wake: sessionWake, suspend: sessionSuspend, stop: sessionStop, pin: sessionPin, unpin: sessionUnpin } as const;
+const SESSION_SPECS = { wake: sessionWake, suspend: sessionSuspend, stop: sessionStop } as const;
 
 /** A stable number per machine object, so a new machine (any discovery step) redraws. */
 const machineIds = new WeakMap<object, number>();
