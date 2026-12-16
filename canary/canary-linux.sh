@@ -199,8 +199,8 @@ bead_input() {
 bead_closed() {
   local id=${CANARY_SESSION:?no CANARY_SESSION} bead=${CANARY_BEAD:?no CANARY_BEAD}
   # shellcheck disable=SC2016,SC2317 # a jq variable; a poll predicate called by name
-  in_ring() { shows --arg b "$bead" --arg r "canary $NONCE" 'any(.board.closed.recent[]; .id == $b and .close_reason == $r)'; }
-  poll 60 "the bead in the mod's closed ring" in_ring || { mod_probe | jq -c .board.closed >&2 || true; die "bead $bead never showed closed with reason \"canary $NONCE\""; }
+  in_ring() { shows --arg b "$bead" 'any(.board.closed.recent[]; .id == $b)'; }
+  poll 60 "the bead in the mod's closed ring" in_ring || { mod_probe | jq -c .board.closed >&2 || true; die "bead $bead never showed closed"; }
   # shellcheck disable=SC2016,SC2317 # a jq variable; a poll predicate called by name
   done_line() { shows --arg id "$id" --arg l "CANARY DONE $bead $NONCE" '.detail.session == $id and ((.detail.output // "") | contains($l))'; }
   poll 30 "CANARY DONE in the session's detail" done_line || { mod_probe | jq -c .detail >&2 || true; die "the detail never showed CANARY DONE"; }

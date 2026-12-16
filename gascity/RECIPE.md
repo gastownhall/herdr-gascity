@@ -39,10 +39,10 @@ the only authority over its sessions.
   service (`gc supervisor install`). The mod itself never starts a gc
   runtime: Open terminal wakes the session through gc's API first and drops
   those variables from the attach.
-- **Needs** herdr-app 0.1.14 or newer, and a gc built from
-  `gastownhall/gascity` main at or after commit `c7eb6d2f43` (2026-11-16):
-  no gc release has every API call the mod uses yet. An older gc shows "gc
-  too old (needs <operation>)" in the header. The exact versions are in
+- **Needs** herdr-app 0.1.14 or newer, and gc v1.5.2
+  (`gastownhall/gascity` commit `bdce367a8a`, 2026-12-10) or newer on that
+  release line. A gc that lacks an API call the mod uses shows "gc too old
+  (needs <operation>)" in the header. The exact versions are in
   `compat.json`.
 
 ## What you see
@@ -82,10 +82,10 @@ secondary text in the theme's muted color.
   In progress (N), Recently closed (N). A card: `<id> · <priority> ·
   "<title>" · <state> · <type> · → <assignee> · [<labels>]`.
 - **Detail** (below both, when a session or a bead is open): a session's
-  status, facts, wake reasons, pending prompt with gc's own options as
+  status, facts, pending prompt with gc's own options as
   buttons, the last 40 lines of output, the send box (`[Send]`,
   `[Interrupt and send]`, `[Send as message]`) and its actions (`[Wake]`,
-  `[Suspend]`, `[Stop turn]`, `[Pin]`/`[Unpin]`, `[Close…]`, `[Kill…]`,
+  `[Suspend]`, `[Stop turn]`, `[Close…]`, `[Kill…]`,
   `[Open terminal]`); a bead's facts, description, close reason and
   `[Sling…]`, `[Close…]` or `[Reopen]`.
 - **Activity:** one line per action and its outcome (`pending`, `done`,

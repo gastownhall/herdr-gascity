@@ -165,7 +165,7 @@ EOF
   id=$(sed -n 2p "$CANARY_OUT/beads.txt" | cut -d' ' -f1)
   api PATCH "/bead/$id" '{"status":"in_progress","assignee":"frontend/builder"}' >/dev/null
   id=$(sed -n 4p "$CANARY_OUT/beads.txt" | cut -d' ' -f1)
-  api POST "/bead/$id/close" '{"reason":"pinned"}' >/dev/null
+  api POST "/bead/$id/close" >/dev/null
   curl -fsS --max-time 10 "$API/v0/cities" | tee "$CANARY_OUT/cities.json" >&2
 }
 

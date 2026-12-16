@@ -56,13 +56,10 @@ close_bead() {
 		say "CANARY FAILED CANARY_CITY is not a plain name"
 		return
 	fi
-	reason="canary${nonce:+ $nonce}"
 	say "CANARY WORKING $bead"
 	if out=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' \
 		-X POST \
-		-H 'Content-Type: application/json' \
 		-H 'X-GC-Request: herdr-gascity-canary-agent' \
-		--data "{\"reason\":\"$reason\"}" \
 		"$CANARY_API_URL/v0/city/$CANARY_CITY/bead/$bead/close" 2>&1); then
 		case $out in
 		2??) say "CANARY DONE $bead${nonce:+ $nonce}" ;;

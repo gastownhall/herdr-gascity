@@ -40,7 +40,7 @@ describe("a 202 request's outcome, read from the event feed", () => {
 
   test("the event is the one of the type that carries the request id and is newer than the cursor", () => {
     const items = [failed(9, "req-b"), failed(7, "req-a"), failed(3, "req-a"), ev(8, "request.result.session.create", { request_id: "req-a" })];
-    expect(findRequestEvent(items, 100, "request.failed", "req-a", 5)).toEqual({ event: items[1], missed: false });
+    expect(findRequestEvent(items, 100, "request.failed", "req-a", 5)).toEqual({ event: items[1]!, missed: false });
     expect(findRequestEvent(items, 100, "request.failed", "req-a", 7)).toEqual({ event: null, missed: false });
     expect(findRequestEvent(items, 100, "request.failed", "req-c", 0)).toEqual({ event: null, missed: false });
   });

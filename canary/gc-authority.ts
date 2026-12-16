@@ -61,7 +61,7 @@ export interface RunSubjects {
 
 /** gc's own view of this run's subjects. */
 export interface GcState {
-  beads: { id: string; close_reason: string | null }[];
+  beads: { id: string; metadata?: { close_reason?: string } | null }[];
   sessions: { id: string; attached: boolean }[];
 }
 
@@ -121,9 +121,6 @@ function rules(city: string): ReadonlyMap<string, Rule> {
     ["session.attach", { shape: `POST ${base}/session/{id}/wake`, match: sessionPath("wake"), required: false }],
     ["session.submit", submit],
     ["session.interrupt", submit],
-    // The open detail pane's keep-awake (src/sync/keepAwake.ts): its pin, and the unpin once no pane is open.
-    ["session.keep-awake", { shape: `POST ${base}/session/{id}/pin`, match: sessionPath("pin"), required: true }],
-    ["session.keep-awake-release", { shape: `POST ${base}/session/{id}/unpin`, match: sessionPath("unpin"), required: true }],
     ["bead.create", { shape: `POST ${base}/beads`, match: (p) => p === `${base}/beads`, required: true }],
   ]);
 }
@@ -269,8 +266,8 @@ export function auditAuthority(input: AuthorityInput): AuthorityAudit {
     const theirs = input.gc.beads.find((g) => g.id === b);
     if (shown === undefined) findings.push(`bead ${b}: the mod does not show it as closed`);
     else if (theirs === undefined) findings.push(`bead ${b}: gc does not have it`);
-    else if (shown.close_reason !== theirs.close_reason) {
-      findings.push(`bead ${b}: the mod shows close reason ${JSON.stringify(shown.close_reason)}, gc has ${JSON.stringify(theirs.close_reason)}`);
+    else if (shown.close_reason !== (theirs.metadata?.close_reason ?? null)) {
+      findings.push(`bead ${b}: the mod shows close reason ${JSON.stringify(shown.close_reason)}, gc has ${JSON.stringify(theirs.metadata?.close_reason ?? null)}`);
     }
   }
   for (const s of run.sessions) {
