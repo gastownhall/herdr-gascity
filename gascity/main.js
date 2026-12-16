@@ -1,6 +1,6 @@
 // herdr-gascity 0.0.0 - the Gas City mod for herdr-app. Built file: do not edit.
 // Source: https://github.com/gastownhall/herdr-gascity (src/). `bun run build` rebuilds this file
-// byte for byte; source digest sha256:81fca4fb860797867d86e8a4e97286390f70fdd80d9d36a61ebae3f627969021 over the git-tracked src/, build.ts, package.json, bun.lock and tsconfig.json.
+// byte for byte; source digest sha256:eeb194cfcf890a0b03d25bc47c73b69319e32b78962a08f15fa8b046af0946b4 over the git-tracked src/, build.ts, package.json, bun.lock and tsconfig.json.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1797,8 +1797,7 @@ var RigResponseSchema = object({
   prefix: optional(string2()),
   suspended: boolean2(),
   agent_count: int(),
-  running_count: int(),
-  default_sling_target: optional(string2())
+  running_count: int()
 });
 var ListBodyRigResponseSchema = object({
   items: nullableList(unknown()),
@@ -1806,19 +1805,6 @@ var ListBodyRigResponseSchema = object({
   next_cursor: optional(string2()),
   partial: optional(boolean2()),
   partial_errors: optionalNullableList(string2())
-});
-var PoolLimitsSchema = object({
-  min: int(),
-  max: int()
-});
-var SessionProgramStatusSchema = object({
-  state: enumOf(["idle", "working", "done", "blocked", "error"]),
-  kind: optional(enumOf(["permission", "question", "auth"])),
-  progress: optional(int()),
-  app: optional(string2()),
-  since: string2(),
-  quiet_since: optional(string2()),
-  working_children: int()
 });
 var SessionInfoSchema = object({
   name: string2(),
@@ -1831,7 +1817,6 @@ var AgentResponseSchema = object({
   description: optional(string2()),
   rig: optional(string2()),
   pool: optional(string2()),
-  pool_limits: optional(PoolLimitsSchema),
   state: string2(),
   suspended: boolean2(),
   running: boolean2(),
@@ -1839,8 +1824,6 @@ var AgentResponseSchema = object({
   unavailable_reason: optional(string2()),
   active_bead: optional(string2()),
   activity: optional(string2()),
-  activity_source: optional(enumOf(["program", "transcript"])),
-  program_status: optional(SessionProgramStatusSchema),
   provider: optional(string2()),
   session: optional(SessionInfoSchema)
 });
@@ -1853,8 +1836,7 @@ var ListBodyAgentResponseSchema = object({
 });
 var SubmissionCapabilitiesSchema = object({
   supports_follow_up: boolean2(),
-  supports_interrupt_now: boolean2(),
-  supports_steer: boolean2()
+  supports_interrupt_now: boolean2()
 });
 var SessionResponseSchema = object({
   id: string2(),
@@ -1862,26 +1844,21 @@ var SessionResponseSchema = object({
   title: string2(),
   display_name: optional(string2()),
   template: string2(),
-  agent_name: optional(string2()),
   session_name: string2(),
   rig: optional(string2()),
   pool: optional(string2()),
   kind: optional(string2()),
   provider: string2(),
-  transport: optional(string2()),
   state: string2(),
   reason: optional(string2()),
   running: boolean2(),
   attached: boolean2(),
   active_bead: optional(string2()),
   activity: optional(string2()),
-  activity_source: optional(enumOf(["program", "transcript"])),
-  program_status: optional(SessionProgramStatusSchema),
   submission_capabilities: optional(SubmissionCapabilitiesSchema),
   created_at: string2(),
   last_active: optional(string2()),
-  last_output: optional(string2()),
-  wake_reasons: optional(nullableList(string2()))
+  last_output: optional(string2())
 });
 var ListBodySessionResponseSchema = object({
   items: nullableList(unknown()),
@@ -1914,7 +1891,6 @@ var SessionPendingResponseSchema = object({
   pending: optional(PendingInteractionSchema)
 });
 var OutputTurnSchema = object({
-  id: optional(string2()),
   role: string2(),
   text: string2(),
   timestamp: optional(string2())
@@ -1928,22 +1904,6 @@ var SessionTranscriptGetResponseSchema = object({
   turns: optionalNullableList(OutputTurnSchema),
   pagination: optional(PaginationInfoSchema)
 });
-var ReadyBeadSchema = object({
-  id: string2(),
-  title: string2(),
-  status: string2(),
-  issue_type: string2(),
-  priority: optional(int()),
-  assignee: optional(string2()),
-  labels: optionalNullableList(string2()),
-  created_at: string2(),
-  updated_at: optional(string2()),
-  close_reason: optional(string2()),
-  is_blocked: optional(boolean2())
-});
-var WorkReadyBodySchema = object({
-  items: nullableList(unknown())
-});
 var BeadSchema = object({
   id: string2(),
   title: string2(),
@@ -1955,7 +1915,15 @@ var BeadSchema = object({
   description: optional(string2()),
   created_at: string2(),
   updated_at: optional(string2()),
-  close_reason: optional(string2())
+  is_blocked: optional(boolean2()),
+  metadata: optional(record(string2(), string2()))
+});
+var ListBodyBeadSchema = object({
+  items: nullableList(unknown()),
+  total: int(),
+  next_cursor: optional(string2()),
+  partial: optional(boolean2()),
+  partial_errors: optionalNullableList(string2())
 });
 var TypedEventStreamEnvelopeSchema = object({
   seq: int(),
@@ -1972,35 +1940,18 @@ var ListBodyWireEventSchema = object({
   partial: optional(boolean2()),
   partial_errors: optionalNullableList(string2())
 });
-var RequestOutcomeSchema = object({
-  request_id: string2(),
-  operation: enumOf(["session.create", "session.message", "session.submit"]),
-  state: enumOf(["pending", "succeeded", "failed", "outcome_unknown"]),
-  event: optional(TypedEventStreamEnvelopeSchema)
-});
 var AsyncAcceptedBodySchema = object({
   request_id: string2(),
   status: string2(),
-  event_cursor: string2(),
-  idempotency_key: optional(string2()),
-  replayed: optional(boolean2())
+  event_cursor: string2()
 });
 var SessionRespondOutputBodySchema = object({
   id: string2(),
-  status: string2(),
-  idempotency_key: optional(string2()),
-  replayed: optional(boolean2())
+  status: string2()
 });
 var OKWithIDResponseBodySchema = object({
   status: string2(),
-  id: optional(string2()),
-  idempotency_key: optional(string2()),
-  replayed: optional(boolean2())
-});
-var SessionCommandStatusBodySchema = object({
-  status: string2(),
-  idempotency_key: optional(string2()),
-  replayed: optional(boolean2())
+  id: optional(string2())
 });
 var OKResponseBodySchema = object({
   status: string2()
@@ -2026,8 +1977,7 @@ var RequestFailedPayloadSchema = object({
   request_id: string2(),
   operation: enumOf(["city.create", "city.unregister", "session.create", "session.message", "session.submit", "rig.create"]),
   error_code: string2(),
-  error_message: string2(),
-  session_id: optional(string2())
+  error_message: string2()
 });
 var BeadEventPayloadSchema = object({
   bead: BeadSchema
@@ -2044,8 +1994,7 @@ var SessionSubmitSucceededPayloadSchema = object({
 });
 var SessionMessageSucceededPayloadSchema = object({
   request_id: string2(),
-  session_id: string2(),
-  queued: boolean2()
+  session_id: string2()
 });
 
 // src/gc/errors.ts
@@ -2105,29 +2054,6 @@ function problemHint(error) {
   const { code, detail } = error.problem;
   if (code !== void 0 && code !== CODE_SESSION_CONFLICT) return null;
   return detail?.startsWith("pending_interaction:") ? "answer-pending-prompt" : null;
-}
-var OUTCOME_OP = "get-request-outcome";
-function outcomeFailure(outcome) {
-  if (outcome.state === "outcome_unknown") {
-    return { kind: "outcome-unknown", requestId: outcome.request_id, operationId: OUTCOME_OP, cause: "reported-by-gc" };
-  }
-  if (isUnrecognized(outcome.state)) {
-    return {
-      kind: "outcome-unknown",
-      requestId: outcome.request_id,
-      operationId: OUTCOME_OP,
-      cause: "unrecognized-state",
-      issues: [`state: ${outcome.state.raw}`]
-    };
-  }
-  if (outcome.state !== "failed") return null;
-  const event = outcome.event;
-  if (!event || event.type !== "request.failed") {
-    return { kind: "decode", operationId: OUTCOME_OP, path: "event", issues: ["event: a failed outcome must carry a request.failed event"] };
-  }
-  const payload = decodeValue(RequestFailedPayloadSchema, event.payload, OUTCOME_OP, "event.payload");
-  if (!payload.ok) return payload.error;
-  return { kind: "outcome-failed", requestId: outcome.request_id, operation: outcome.operation, payload: payload.value };
 }
 var CODE_IDEMPOTENCY_IN_FLIGHT = "idempotency-in-flight";
 function uncertainMutationAnswer(operationId, status2, error) {
@@ -2241,16 +2167,27 @@ var OPERATIONS = {
     response: SessionTranscriptGetResponseSchema,
     item: null
   },
-  "get-v0-city-by-city-name-work-ready": {
+  "get-v0-city-by-city-name-beads-ready": {
     method: "GET",
-    path: "/v0/city/{cityName}/work/ready",
+    path: "/v0/city/{cityName}/beads/ready",
     pathParams: ["cityName"],
     csrf: false,
     idempotencyKey: false,
     body: null,
     success: 200,
-    response: WorkReadyBodySchema,
-    item: ReadyBeadSchema
+    response: ListBodyBeadSchema,
+    item: BeadSchema
+  },
+  "get-v0-city-by-city-name-beads": {
+    method: "GET",
+    path: "/v0/city/{cityName}/beads",
+    pathParams: ["cityName"],
+    csrf: false,
+    idempotencyKey: false,
+    body: null,
+    success: 200,
+    response: ListBodyBeadSchema,
+    item: BeadSchema
   },
   "get-v0-city-by-city-name-bead-by-id": {
     method: "GET",
@@ -2274,23 +2211,12 @@ var OPERATIONS = {
     response: ListBodyWireEventSchema,
     item: TypedEventStreamEnvelopeSchema
   },
-  "get-request-outcome": {
-    method: "GET",
-    path: "/v0/city/{cityName}/request/{requestId}",
-    pathParams: ["cityName", "requestId"],
-    csrf: false,
-    idempotencyKey: false,
-    body: null,
-    success: 200,
-    response: RequestOutcomeSchema,
-    item: null
-  },
   "create-session": {
     method: "POST",
     path: "/v0/city/{cityName}/sessions",
     pathParams: ["cityName"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: "SessionCreateBody",
     success: 202,
     response: AsyncAcceptedBodySchema,
@@ -2301,7 +2227,7 @@ var OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/submit",
     pathParams: ["cityName", "id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: "SessionSubmitInputBody",
     success: 202,
     response: AsyncAcceptedBodySchema,
@@ -2312,7 +2238,7 @@ var OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/messages",
     pathParams: ["cityName", "id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: "SessionMessageInputBody",
     success: 202,
     response: AsyncAcceptedBodySchema,
@@ -2323,7 +2249,7 @@ var OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/respond",
     pathParams: ["cityName", "id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: "SessionRespondInputBody",
     success: 202,
     response: SessionRespondOutputBodySchema,
@@ -2334,7 +2260,7 @@ var OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/wake",
     pathParams: ["cityName", "id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: null,
     success: 200,
     response: OKWithIDResponseBodySchema,
@@ -2345,10 +2271,10 @@ var OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/suspend",
     pathParams: ["cityName", "id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: null,
     success: 200,
-    response: SessionCommandStatusBodySchema,
+    response: OKResponseBodySchema,
     item: null
   },
   "post-v0-city-by-city-name-session-by-id-stop": {
@@ -2356,8 +2282,8 @@ var OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/stop",
     pathParams: ["cityName", "id"],
     csrf: true,
-    idempotencyKey: true,
-    body: "SessionStopBody",
+    idempotencyKey: false,
+    body: null,
     success: 200,
     response: OKWithIDResponseBodySchema,
     item: null
@@ -2367,10 +2293,10 @@ var OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/close",
     pathParams: ["cityName", "id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: null,
     success: 200,
-    response: SessionCommandStatusBodySchema,
+    response: OKResponseBodySchema,
     item: null
   },
   "post-v0-city-by-city-name-session-by-id-kill": {
@@ -2378,32 +2304,10 @@ var OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/kill",
     pathParams: ["cityName", "id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: null,
     success: 200,
     response: OKWithIDResponseBodySchema,
-    item: null
-  },
-  "post-v0-city-by-city-name-session-by-id-pin": {
-    method: "POST",
-    path: "/v0/city/{cityName}/session/{id}/pin",
-    pathParams: ["cityName", "id"],
-    csrf: true,
-    idempotencyKey: false,
-    body: null,
-    success: 200,
-    response: SessionResponseSchema,
-    item: null
-  },
-  "post-v0-city-by-city-name-session-by-id-unpin": {
-    method: "POST",
-    path: "/v0/city/{cityName}/session/{id}/unpin",
-    pathParams: ["cityName", "id"],
-    csrf: true,
-    idempotencyKey: false,
-    body: null,
-    success: 200,
-    response: SessionResponseSchema,
     item: null
   },
   "post-v0-city-by-city-name-agent-by-base-by-action": {
@@ -2467,7 +2371,7 @@ var OPERATIONS = {
     pathParams: ["cityName", "id"],
     csrf: true,
     idempotencyKey: false,
-    body: "BeadCloseBody",
+    body: null,
     success: 200,
     response: OKResponseBodySchema,
     item: null
@@ -2965,511 +2869,6 @@ function mayBeOnScreen(input) {
   return input.panes.some((p) => p.mod === MOD_NAME && p.tab === focus.tab);
 }
 
-// src/actions/activity.ts
-function isPending(state) {
-  return state.kind === "sending" || state.kind === "polling" || state.kind === "watching";
-}
-function targetKey(t) {
-  switch (t.kind) {
-    case "session":
-    case "bead":
-      return `${t.kind}:${t.id}`;
-    case "new-bead":
-      return `new-bead:${t.title}`;
-    default:
-      return `${t.kind}:${t.name}`;
-  }
-}
-function targetText(t) {
-  switch (t.kind) {
-    case "session":
-    case "bead":
-      return `${t.kind} ${t.id}`;
-    case "new-bead":
-      return `new bead "${t.title}"`;
-    default:
-      return `${t.kind} ${t.name}`;
-  }
-}
-
-// src/gc/ops.ts
-var INFRASTRUCTURE_BEAD_TYPES = ["session", "message", "molecule", "gate"];
-function getHealth(c) {
-  return c.call("get-health", { path: {} });
-}
-function listCities(c) {
-  return c.call("get-v0-cities", { path: {} });
-}
-function listRigs(c, city) {
-  return c.call("get-v0-city-by-city-name-rigs", { path: { cityName: city } });
-}
-function listAgents(c, city) {
-  return c.call("get-v0-city-by-city-name-agents", { path: { cityName: city } });
-}
-function listSessions(c, city, query) {
-  return c.call("get-v0-city-by-city-name-sessions", { path: { cityName: city }, query });
-}
-function getSession(c, city, id2, query = {}) {
-  return c.call("get-v0-city-by-city-name-session-by-id", { path: { cityName: city, id: id2 }, query });
-}
-function getSessionTranscript(c, city, id2, query) {
-  return c.call("get-v0-city-by-city-name-session-by-id-transcript", { path: { cityName: city, id: id2 }, query });
-}
-function listPending(c, city) {
-  return c.call("get-v0-city-by-city-name-pending", { path: { cityName: city } });
-}
-function getSessionPending(c, city, id2) {
-  return c.call("get-v0-city-by-city-name-session-by-id-pending", { path: { cityName: city, id: id2 } });
-}
-function listWork(c, city, query) {
-  return c.call("get-v0-city-by-city-name-work-ready", { path: { cityName: city }, query });
-}
-function getBead(c, city, id2) {
-  return c.call("get-v0-city-by-city-name-bead-by-id", { path: { cityName: city, id: id2 } });
-}
-function pollEvents(c, city, query) {
-  return c.call("get-v0-city-by-city-name-events", { path: { cityName: city }, query: { limit: query.limit } });
-}
-function getRequestOutcome(c, city, requestId, afterSeq) {
-  return c.call("get-request-outcome", { path: { cityName: city, requestId }, query: { after_seq: afterSeq } });
-}
-function createSession(c, city, body, idempotencyKey) {
-  return c.call("create-session", { path: { cityName: city }, body, idempotencyKey });
-}
-function submitSession(c, city, id2, body, idempotencyKey) {
-  return c.call("submit-session", { path: { cityName: city, id: id2 }, body, idempotencyKey });
-}
-function sendSessionMessage(c, city, id2, body, idempotencyKey) {
-  return c.call("send-session-message", { path: { cityName: city, id: id2 }, body, idempotencyKey });
-}
-function respondSession(c, city, id2, body, idempotencyKey) {
-  return c.call("respond-session", { path: { cityName: city, id: id2 }, body, idempotencyKey });
-}
-function wakeSession(c, city, id2, idempotencyKey) {
-  return c.call("post-v0-city-by-city-name-session-by-id-wake", { path: { cityName: city, id: id2 }, idempotencyKey });
-}
-function suspendSession(c, city, id2, idempotencyKey) {
-  return c.call("post-v0-city-by-city-name-session-by-id-suspend", { path: { cityName: city, id: id2 }, idempotencyKey });
-}
-function stopSession(c, city, id2, idempotencyKey, body) {
-  return c.call("post-v0-city-by-city-name-session-by-id-stop", { path: { cityName: city, id: id2 }, body, idempotencyKey });
-}
-function closeSession(c, city, id2, idempotencyKey, query = {}) {
-  return c.call("post-v0-city-by-city-name-session-by-id-close", { path: { cityName: city, id: id2 }, query, idempotencyKey });
-}
-function killSession(c, city, id2, idempotencyKey, query = {}) {
-  return c.call("post-v0-city-by-city-name-session-by-id-kill", { path: { cityName: city, id: id2 }, query, idempotencyKey });
-}
-function pinSession(c, city, id2) {
-  return c.call("post-v0-city-by-city-name-session-by-id-pin", { path: { cityName: city, id: id2 } });
-}
-function unpinSession(c, city, id2) {
-  return c.call("post-v0-city-by-city-name-session-by-id-unpin", { path: { cityName: city, id: id2 } });
-}
-function agentAction(c, city, agent, action) {
-  const slash = agent.lastIndexOf("/");
-  if (slash < 0) {
-    return c.call("post-v0-city-by-city-name-agent-by-base-by-action", { path: { cityName: city, base: agent, action } });
-  }
-  return c.call("post-v0-city-by-city-name-agent-by-dir-by-base-by-action", {
-    path: { cityName: city, dir: agent.slice(0, slash), base: agent.slice(slash + 1), action }
-  });
-}
-function rigAction(c, city, rig, action) {
-  return c.call("post-v0-city-by-city-name-rig-by-name-by-action", { path: { cityName: city, name: rig, action } });
-}
-function sling(c, city, body) {
-  return c.call("post-v0-city-by-city-name-sling", { path: { cityName: city }, body });
-}
-function createBead(c, city, body, idempotencyKey) {
-  return c.call("create-bead", { path: { cityName: city }, body, idempotencyKey });
-}
-function closeBead(c, city, id2, body) {
-  return c.call("post-v0-city-by-city-name-bead-by-id-close", { path: { cityName: city, id: id2 }, body });
-}
-function reopenBead(c, city, id2) {
-  return c.call("post-v0-city-by-city-name-bead-by-id-reopen", { path: { cityName: city, id: id2 } });
-}
-
-// src/actions/answers.ts
-function statusDetail(body) {
-  return `gc: ${body.status}${body.replayed ? " (replayed: gc had already done it)" : ""}`;
-}
-function sessionDetail(s) {
-  return `gc: session ${s.id} ${s.state}${s.running ? ", running" : ""}`;
-}
-function rigDetail(body) {
-  const parts = [`gc: ${body.status}`];
-  if (body.killed.length > 0) parts.push(`stopped ${body.killed.join(", ")}`);
-  if (body.failed.length > 0) parts.push(`failed ${body.failed.join(", ")}`);
-  return parts.join("; ");
-}
-function accepted(body) {
-  return { kind: "accepted", requestId: body.request_id, afterSeq: body.event_cursor };
-}
-
-// src/actions/session.ts
-var LIFECYCLE = ["sessions", "agents"];
-var INPUT = ["sessions"];
-var ANSWER = ["pending", "sessions"];
-function spec(kind, verb, id2, operationId, refresh, confirm, send) {
-  return { kind, verb, target: { kind: "session", id: id2 }, operationId, idempotent: OPERATIONS[operationId].idempotencyKey, confirm, refresh, send };
-}
-async function then(answer, read) {
-  const r = await answer;
-  return r.ok ? ok(read(r.value)) : r;
-}
-function sessionNew(agent, alias) {
-  const body = { kind: "agent", name: agent };
-  if (alias !== null && alias !== "") body.alias = alias;
-  return {
-    kind: "session.new",
-    verb: "New session",
-    target: { kind: "agent", name: agent },
-    operationId: "create-session",
-    idempotent: OPERATIONS["create-session"].idempotencyKey,
-    confirm: null,
-    refresh: LIFECYCLE,
-    send: (c, city, key) => then(createSession(c, city, body, key), accepted)
-  };
-}
-function sessionWake(id2) {
-  return spec(
-    "session.wake",
-    "Wake",
-    id2,
-    "post-v0-city-by-city-name-session-by-id-wake",
-    LIFECYCLE,
-    null,
-    (c, city, key) => then(wakeSession(c, city, id2, key), (b) => ({ kind: "done", detail: statusDetail(b) }))
-  );
-}
-function sessionSuspend(id2) {
-  return spec(
-    "session.suspend",
-    "Suspend",
-    id2,
-    "post-v0-city-by-city-name-session-by-id-suspend",
-    LIFECYCLE,
-    null,
-    (c, city, key) => then(suspendSession(c, city, id2, key), (b) => ({ kind: "done", detail: statusDetail(b) }))
-  );
-}
-function sessionStop(id2) {
-  return spec(
-    "session.stop",
-    "Stop turn",
-    id2,
-    "post-v0-city-by-city-name-session-by-id-stop",
-    LIFECYCLE,
-    null,
-    (c, city, key) => then(stopSession(c, city, id2, key), (b) => ({ kind: "done", detail: statusDetail(b) }))
-  );
-}
-function sessionClose(id2) {
-  return spec("session.close", "Close", id2, "post-v0-city-by-city-name-session-by-id-close", LIFECYCLE, {
-    question: `Close session ${id2}?`,
-    detail: "gc ends the session permanently: it stops its runtime and closes its session bead. A closed session cannot be woken again."
-  }, (c, city, key) => then(closeSession(c, city, id2, key), (b) => ({ kind: "done", detail: statusDetail(b) })));
-}
-function sessionKill(id2, force) {
-  const confirm = force ? {
-    question: `Force kill session ${id2}?`,
-    detail: "gc kills its runtime now, even with live background subagents or a hung runtime lease. Its work is kept and the session is left asleep."
-  } : {
-    question: `Kill session ${id2}?`,
-    detail: "gc kills its runtime now, without waiting for the current turn. Its work is kept and the session is left asleep."
-  };
-  return spec(
-    force ? "session.kill-force" : "session.kill",
-    force ? "Force kill" : "Kill",
-    id2,
-    "post-v0-city-by-city-name-session-by-id-kill",
-    LIFECYCLE,
-    confirm,
-    (c, city, key) => {
-      const answer = force ? killSession(c, city, id2, key, { force: true }) : killSession(c, city, id2, key);
-      return then(answer, (b) => ({ kind: "done", detail: statusDetail(b) }));
-    }
-  );
-}
-function sessionPin(id2) {
-  return spec(
-    "session.pin",
-    "Pin",
-    id2,
-    "post-v0-city-by-city-name-session-by-id-pin",
-    LIFECYCLE,
-    null,
-    (c, city) => then(pinSession(c, city, id2), (s) => ({ kind: "done", detail: sessionDetail(s) }))
-  );
-}
-function keepAwakePin(id2) {
-  return { ...sessionPin(id2), kind: "session.keep-awake", verb: "Keep awake", refresh: [], refreshesDetail: false };
-}
-function keepAwakeUnpin(id2) {
-  return { ...sessionUnpin(id2), kind: "session.keep-awake-release", verb: "Release keep-awake", refresh: [], refreshesDetail: false };
-}
-function sessionUnpin(id2) {
-  return spec(
-    "session.unpin",
-    "Unpin",
-    id2,
-    "post-v0-city-by-city-name-session-by-id-unpin",
-    LIFECYCLE,
-    null,
-    (c, city) => then(unpinSession(c, city, id2), (s) => ({ kind: "done", detail: sessionDetail(s) }))
-  );
-}
-function sessionSubmit(id2, message, intent) {
-  const interrupt = intent === "interrupt_now";
-  return spec(
-    interrupt ? "session.interrupt" : "session.submit",
-    interrupt ? "Interrupt and send" : "Send",
-    id2,
-    "submit-session",
-    INPUT,
-    null,
-    (c, city, key) => then(submitSession(c, city, id2, { message, intent }, key), accepted)
-  );
-}
-function sessionMessage(id2, message) {
-  return spec(
-    "session.message",
-    "Send as message",
-    id2,
-    "send-session-message",
-    INPUT,
-    null,
-    (c, city, key) => then(sendSessionMessage(c, city, id2, { message }, key), accepted)
-  );
-}
-function sessionRespond(id2, requestId, option) {
-  return spec(
-    "session.respond",
-    option,
-    id2,
-    "respond-session",
-    ANSWER,
-    null,
-    (c, city, key) => then(
-      respondSession(c, city, id2, { action: option, request_id: requestId }, key),
-      (b) => ({ kind: "done", detail: statusDetail(b) })
-    )
-  );
-}
-
-// src/sync/keepAwake.ts
-var PIN_BOOK_KEY = "gascity.pins";
-function pinDecision(w) {
-  const s = w.session;
-  if (!w.listed || s === null) {
-    return { pin: false, why: "gc did not list it under its template, so whether it is pinned cannot be read: not pinned" };
-  }
-  if (s.reason !== void 0 && s.reason !== "") return { pin: false, why: `gc shows ${s.reason}, which hides whether it is pinned: not pinned` };
-  if (s.state !== "active") return { pin: false, why: `${s.state}: not pinned` };
-  if (!s.running) return { pin: false, why: "not running: not pinned" };
-  if (w.reasons.includes("pin")) return { pin: false, why: "already pinned in gc (not by this pane): left as it is" };
-  return { pin: true };
-}
-function isOwnPin(v) {
-  if (typeof v !== "object" || v === null) return false;
-  const o = v;
-  return typeof o.apiUrl === "string" && typeof o.city === "string" && typeof o.session === "string";
-}
-function decodeOwnPins(raw) {
-  if (raw === void 0 || raw === null) return { pins: [], unreadable: 0 };
-  if (!Array.isArray(raw)) return { pins: [], unreadable: 1 };
-  const pins = raw.filter(isOwnPin);
-  return { pins, unreadable: raw.length - pins.length };
-}
-var HAND = "pinned or unpinned by hand: left as it is";
-var BOOK_UNREADABLE = "the keep-awake records in gascity.pins cannot be read: not pinned";
-var KeepAwake = class {
-  /** Queues the unpin of every pin of this city left from before. */
-  constructor(deps) {
-    this.deps = deps;
-    for (const p of this.ownPins()) {
-      if (this.mine(p)) this.releasing.set(p.session, { unpin: null, after: null });
-    }
-  }
-  deps;
-  kept = /* @__PURE__ */ new Map();
-  releasing = /* @__PURE__ */ new Map();
-  disposed = false;
-  /** What keep-awake did for a session's open pane; null when no pane of it is open. */
-  state(session) {
-    return this.kept.get(session)?.state ?? null;
-  }
-  /** A pane of the session opened. */
-  open(session) {
-    const k = this.kept.get(session);
-    if (k) {
-      k.refs++;
-      return;
-    }
-    const r = this.releasing.get(session);
-    if (r && r.unpin === null && this.has(session)) {
-      this.releasing.delete(session);
-      this.kept.set(session, { refs: 1, since: this.deps.clock.now(), state: r.after === null ? { kind: "pinned" } : { kind: "pinning" }, pin: r.after, checkFailed: false });
-      return;
-    }
-    this.kept.set(session, { refs: 1, since: this.deps.clock.now(), state: { kind: "checking" }, pin: null, checkFailed: false });
-  }
-  /** A pane of the session closed: once the last is gone, a pin of ours is unpinned from a live copy's tick. */
-  release(session) {
-    const k = this.kept.get(session);
-    if (!k || --k.refs > 0) return;
-    this.kept.delete(session);
-    if (k.state.kind === "pinned" || k.state.kind === "pinning") this.releasing.set(session, { unpin: null, after: k.pin });
-  }
-  /** A person pinned or unpinned the session: it is theirs now. */
-  disown(session) {
-    this.releasing.delete(session);
-    this.forget(session);
-    const k = this.kept.get(session);
-    if (k) {
-      k.state = { kind: "not-pinned", why: HAND };
-      k.pin = null;
-      k.checkFailed = false;
-    }
-  }
-  /** Called from a live copy's tick: sends what is due, in its turn, and follows outcomes. */
-  tick(owner) {
-    if (this.disposed) return;
-    for (const [session, r] of [...this.releasing]) this.stepRelease(owner, session, r);
-    for (const [session, k] of [...this.kept]) this.stepKept(owner, session, k);
-  }
-  /** The store is gone (its last copy closed): starts nothing; pins still recorded are released at the next start. */
-  dispose() {
-    this.disposed = true;
-  }
-  stepRelease(owner, session, r) {
-    if (r.unpin === null) {
-      if (r.after !== null) {
-        const pin = this.deps.action(r.after);
-        if (pin && isPending(pin.state)) return;
-        r.after = null;
-        if (pin && (pin.state.kind === "failed" || pin.state.kind === "not-sent")) {
-          this.forget(session);
-          this.released(session);
-          return;
-        }
-      }
-      if (!this.has(session)) {
-        this.released(session);
-        return;
-      }
-      r.unpin = this.deps.start(owner, keepAwakeUnpin(session));
-      return;
-    }
-    const a = this.deps.action(r.unpin);
-    if (a && isPending(a.state)) return;
-    if (!a || a.state.kind === "done" || a.state.kind === "failed") this.forget(session);
-    this.released(session);
-  }
-  /**
-   * A release ended. A pane of the session opened meanwhile has waited in
-   * checking; the wake reasons it has may predate the unpin, so it decides on
-   * a read asked from now on.
-   */
-  released(session) {
-    this.releasing.delete(session);
-    const k = this.kept.get(session);
-    if (k?.state.kind !== "checking") return;
-    k.since = this.deps.clock.now();
-    this.deps.refreshWake(session);
-  }
-  stepKept(owner, session, k) {
-    if (k.checkFailed && this.deps.wake(session)?.held === false) {
-      k.checkFailed = false;
-      k.state = { kind: "checking" };
-    }
-    if (k.state.kind === "checking") {
-      if (this.releasing.has(session)) return;
-      const w = this.deps.wake(session);
-      if (!w || w.value === null || w.fetchedAt === null || w.fetchedAt < k.since) {
-        if (w?.held && w.error !== null) {
-          k.state = { kind: "failed", error: w.error };
-          k.checkFailed = true;
-        }
-        return;
-      }
-      if (!this.bookWritable()) {
-        k.state = { kind: "not-pinned", why: BOOK_UNREADABLE };
-        return;
-      }
-      const d = pinDecision(w.value);
-      if (!d.pin && this.has(session)) {
-        k.state = { kind: "pinned" };
-        return;
-      }
-      if (!d.pin) {
-        k.state = { kind: "not-pinned", why: d.why };
-        return;
-      }
-      this.remember(session);
-      k.pin = this.deps.start(owner, keepAwakePin(session));
-      k.state = { kind: "pinning" };
-      return;
-    }
-    if (k.state.kind !== "pinning" || k.pin === null) return;
-    const a = this.deps.action(k.pin);
-    if (a && isPending(a.state)) return;
-    k.pin = null;
-    if (!a || a.state.kind === "done" || a.state.kind === "unknown") {
-      k.state = { kind: "pinned" };
-    } else if (a.state.kind === "failed") {
-      this.forget(session);
-      k.state = { kind: "failed", error: a.state.error };
-    } else if (a.state.kind === "not-sent") {
-      this.forget(session);
-      k.state = { kind: "not-pinned", why: `the pin was not sent: ${a.state.reason}` };
-    }
-  }
-  mine(p) {
-    return p.apiUrl === this.deps.key.apiUrl && p.city === this.deps.key.city;
-  }
-  pin(session) {
-    return { apiUrl: this.deps.key.apiUrl, city: this.deps.key.city, session };
-  }
-  ownPins() {
-    const { pins, unreadable: unreadable2 } = decodeOwnPins(this.deps.book.read());
-    if (unreadable2 > 0) this.deps.onUnreadable(unreadable2);
-    return pins;
-  }
-  has(session) {
-    return this.ownPins().some((p) => this.mine(p) && p.session === session);
-  }
-  /** The stored value is a list (or nothing yet): one that is not is someone else's, never overwritten. */
-  bookWritable() {
-    const raw = this.deps.book.read();
-    if (raw === void 0 || raw === null || Array.isArray(raw)) return true;
-    this.deps.onUnreadable(1);
-    return false;
-  }
-  /** The stored list as an array, entries that cannot be read kept as they are; null when the stored value is not a list. */
-  stored() {
-    const raw = this.deps.book.read();
-    if (raw === void 0 || raw === null) return [];
-    return Array.isArray(raw) ? [...raw] : null;
-  }
-  same(v, session) {
-    return isOwnPin(v) && this.mine(v) && v.session === session;
-  }
-  remember(session) {
-    const list = this.stored();
-    if (list === null) return;
-    this.deps.book.write([...list.filter((v) => !this.same(v, session)), this.pin(session)]);
-  }
-  forget(session) {
-    const list = this.stored();
-    if (list === null) return;
-    const next = list.filter((v) => !this.same(v, session));
-    if (next.length !== list.length) this.deps.book.write(next);
-  }
-};
-
 // src/host.ts
 var REQUIRED_HOST_EXPORTS = [
   "theme",
@@ -3584,12 +2983,6 @@ function readWindowOpen() {
 }
 function setWindowOpen(open) {
   herdr.setShared(WINDOW_KEY, open ? windowFlag(Date.now()) : false);
-}
-function readOwnPins() {
-  return herdr.shared(PIN_BOOK_KEY);
-}
-function writeOwnPins(value) {
-  herdr.setShared(PIN_BOOK_KEY, value);
 }
 function readFocusTarget() {
   return herdr.shared(FOCUS_KEY);
@@ -3773,6 +3166,179 @@ function sharedCommandBook() {
   return shared2;
 }
 
+// src/gc/ops.ts
+var INFRASTRUCTURE_BEAD_TYPES = ["session", "message", "molecule", "gate"];
+function isInfrastructure(b) {
+  if (INFRASTRUCTURE_BEAD_TYPES.includes(b.issue_type)) return true;
+  if (b.labels.some((l) => l === "order-tracking" || l.startsWith("order-run:"))) return true;
+  const m = b.metadata;
+  return m !== void 0 && (m["gc.step_ref"] !== void 0 || m["gc.kind"] !== void 0 || m["gc.synthetic"] !== void 0);
+}
+function getHealth(c) {
+  return c.call("get-health", { path: {} });
+}
+function listCities(c) {
+  return c.call("get-v0-cities", { path: {} });
+}
+function listRigs(c, city) {
+  return c.call("get-v0-city-by-city-name-rigs", { path: { cityName: city } });
+}
+function listAgents(c, city) {
+  return c.call("get-v0-city-by-city-name-agents", { path: { cityName: city } });
+}
+function listSessions(c, city, query) {
+  return c.call("get-v0-city-by-city-name-sessions", { path: { cityName: city }, query });
+}
+function getSession(c, city, id2, query = {}) {
+  return c.call("get-v0-city-by-city-name-session-by-id", { path: { cityName: city, id: id2 }, query });
+}
+function getSessionTranscript(c, city, id2, query) {
+  return c.call("get-v0-city-by-city-name-session-by-id-transcript", { path: { cityName: city, id: id2 }, query });
+}
+function listPending(c, city) {
+  return c.call("get-v0-city-by-city-name-pending", { path: { cityName: city } });
+}
+function getSessionPending(c, city, id2) {
+  return c.call("get-v0-city-by-city-name-session-by-id-pending", { path: { cityName: city, id: id2 } });
+}
+function listReadyBeads(c, city) {
+  return c.call("get-v0-city-by-city-name-beads-ready", { path: { cityName: city } });
+}
+function listBeads(c, city, query) {
+  return c.call("get-v0-city-by-city-name-beads", { path: { cityName: city }, query });
+}
+function getBead(c, city, id2) {
+  return c.call("get-v0-city-by-city-name-bead-by-id", { path: { cityName: city, id: id2 } });
+}
+function pollEvents(c, city, query) {
+  return c.call("get-v0-city-by-city-name-events", { path: { cityName: city }, query: query.type === void 0 ? { limit: query.limit } : { limit: query.limit, type: query.type } });
+}
+function createSession(c, city, body) {
+  return c.call("create-session", { path: { cityName: city }, body });
+}
+function submitSession(c, city, id2, body) {
+  return c.call("submit-session", { path: { cityName: city, id: id2 }, body });
+}
+function sendSessionMessage(c, city, id2, body) {
+  return c.call("send-session-message", { path: { cityName: city, id: id2 }, body });
+}
+function respondSession(c, city, id2, body) {
+  return c.call("respond-session", { path: { cityName: city, id: id2 }, body });
+}
+function wakeSession(c, city, id2) {
+  return c.call("post-v0-city-by-city-name-session-by-id-wake", { path: { cityName: city, id: id2 } });
+}
+function suspendSession(c, city, id2) {
+  return c.call("post-v0-city-by-city-name-session-by-id-suspend", { path: { cityName: city, id: id2 } });
+}
+function stopSession(c, city, id2) {
+  return c.call("post-v0-city-by-city-name-session-by-id-stop", { path: { cityName: city, id: id2 } });
+}
+function closeSession(c, city, id2, query = {}) {
+  return c.call("post-v0-city-by-city-name-session-by-id-close", { path: { cityName: city, id: id2 }, query });
+}
+function killSession(c, city, id2, query = {}) {
+  return c.call("post-v0-city-by-city-name-session-by-id-kill", { path: { cityName: city, id: id2 }, query });
+}
+function agentAction(c, city, agent, action) {
+  const slash = agent.lastIndexOf("/");
+  if (slash < 0) {
+    return c.call("post-v0-city-by-city-name-agent-by-base-by-action", { path: { cityName: city, base: agent, action } });
+  }
+  return c.call("post-v0-city-by-city-name-agent-by-dir-by-base-by-action", {
+    path: { cityName: city, dir: agent.slice(0, slash), base: agent.slice(slash + 1), action }
+  });
+}
+function rigAction(c, city, rig, action) {
+  return c.call("post-v0-city-by-city-name-rig-by-name-by-action", { path: { cityName: city, name: rig, action } });
+}
+function sling(c, city, body) {
+  return c.call("post-v0-city-by-city-name-sling", { path: { cityName: city }, body });
+}
+function createBead(c, city, body, idempotencyKey) {
+  return c.call("create-bead", { path: { cityName: city }, body, idempotencyKey });
+}
+function closeBead(c, city, id2) {
+  return c.call("post-v0-city-by-city-name-bead-by-id-close", { path: { cityName: city, id: id2 } });
+}
+function reopenBead(c, city, id2) {
+  return c.call("post-v0-city-by-city-name-bead-by-id-reopen", { path: { cityName: city, id: id2 } });
+}
+
+// src/gc/events.ts
+var BEAD_PAYLOAD_EVENTS = /* @__PURE__ */ new Set(["bead.created", "bead.updated", "bead.closed", "bead.deleted"]);
+function eventBead(e) {
+  if (!BEAD_PAYLOAD_EVENTS.has(e.type)) return ok(null);
+  const r = decodeValue(BeadEventPayloadSchema, e.payload, "get-v0-city-by-city-name-events", `event ${e.seq} ${e.type} payload`);
+  return r.ok ? ok(r.value.bead) : r;
+}
+var RESULT_EVENT = {
+  "session.create": "request.result.session.create",
+  "session.submit": "request.result.session.submit",
+  "session.message": "request.result.session.message"
+};
+var FAILED_EVENT = "request.failed";
+var OUTCOME_EVENT_LIMIT = 100;
+function cursorSeq(eventCursor) {
+  const n = Number(eventCursor);
+  return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+}
+function requestIdOf(e) {
+  const p = e.payload;
+  if (p === null || typeof p !== "object") return null;
+  const id2 = p.request_id;
+  return typeof id2 === "string" ? id2 : null;
+}
+function findRequestEvent(items, limit, type, requestId, afterSeq) {
+  for (const e of items) {
+    if (e.seq > afterSeq && e.type === type && requestIdOf(e) === requestId) return { event: e, missed: false };
+  }
+  return { event: null, missed: items.length >= limit && items.every((e) => e.seq > afterSeq) };
+}
+var SUCCEEDED_PAYLOAD = {
+  "session.create": SessionCreateSucceededPayloadSchema,
+  "session.submit": SessionSubmitSucceededPayloadSchema,
+  "session.message": SessionMessageSucceededPayloadSchema
+};
+function unreadable(e) {
+  return `succeeded (gc's result could not be read: ${e.issues.join("; ")})`;
+}
+function succeededDetail(op, e) {
+  const where = `event ${e.seq} ${e.type} payload`;
+  const operationId = "get-v0-city-by-city-name-events";
+  if (op === "session.create") {
+    const p2 = decodeValue(SUCCEEDED_PAYLOAD[op], e.payload, operationId, where);
+    if (!p2.ok) return unreadable(p2.error);
+    const alias = p2.value.session.alias;
+    return `created session ${p2.value.session.id}${alias !== void 0 && alias !== "" ? ` (${alias})` : ""}`;
+  }
+  if (op === "session.submit") {
+    const p2 = decodeValue(SUCCEEDED_PAYLOAD[op], e.payload, operationId, where);
+    if (!p2.ok) return unreadable(p2.error);
+    return p2.value.queued ? "queued: the session gets it when it next runs" : "delivered";
+  }
+  const p = decodeValue(SUCCEEDED_PAYLOAD[op], e.payload, operationId, where);
+  return p.ok ? "accepted by the session" : unreadable(p.error);
+}
+function failedOutcome(e) {
+  const p = decodeValue(RequestFailedPayloadSchema, e.payload, "get-v0-city-by-city-name-events", `event ${e.seq} ${e.type} payload`);
+  return p.ok ? ok({ kind: "outcome-failed", requestId: p.value.request_id, operation: p.value.operation, payload: p.value }) : err(p.error);
+}
+
+// src/actions/answers.ts
+function statusDetail(body) {
+  return `gc: ${body.status}`;
+}
+function rigDetail(body) {
+  const parts = [`gc: ${body.status}`];
+  if (body.killed.length > 0) parts.push(`stopped ${body.killed.join(", ")}`);
+  if (body.failed.length > 0) parts.push(`failed ${body.failed.join(", ")}`);
+  return parts.join("; ");
+}
+function accepted(body, operation) {
+  return { kind: "accepted", requestId: body.request_id, afterSeq: cursorSeq(body.event_cursor), operation };
+}
+
 // src/actions/agent.ts
 function operationFor(name) {
   return name.includes("/") ? "post-v0-city-by-city-name-agent-by-dir-by-base-by-action" : "post-v0-city-by-city-name-agent-by-base-by-action";
@@ -3824,6 +3390,129 @@ function rigResume(name) {
   return rigAction2(name, "resume");
 }
 
+// src/actions/session.ts
+var LIFECYCLE = ["sessions", "agents"];
+var INPUT = ["sessions"];
+var ANSWER = ["pending", "sessions"];
+function spec(kind, verb, id2, operationId, refresh, confirm, send) {
+  return { kind, verb, target: { kind: "session", id: id2 }, operationId, idempotent: OPERATIONS[operationId].idempotencyKey, confirm, refresh, send };
+}
+async function then(answer, read) {
+  const r = await answer;
+  return r.ok ? ok(read(r.value)) : r;
+}
+function sessionNew(agent, alias) {
+  const body = { kind: "agent", name: agent };
+  if (alias !== null && alias !== "") body.alias = alias;
+  return {
+    kind: "session.new",
+    verb: "New session",
+    target: { kind: "agent", name: agent },
+    operationId: "create-session",
+    idempotent: OPERATIONS["create-session"].idempotencyKey,
+    confirm: null,
+    refresh: LIFECYCLE,
+    send: (c, city) => then(createSession(c, city, body), (b) => accepted(b, "session.create"))
+  };
+}
+function sessionWake(id2) {
+  return spec(
+    "session.wake",
+    "Wake",
+    id2,
+    "post-v0-city-by-city-name-session-by-id-wake",
+    LIFECYCLE,
+    null,
+    (c, city) => then(wakeSession(c, city, id2), (b) => ({ kind: "done", detail: statusDetail(b) }))
+  );
+}
+function sessionSuspend(id2) {
+  return spec(
+    "session.suspend",
+    "Suspend",
+    id2,
+    "post-v0-city-by-city-name-session-by-id-suspend",
+    LIFECYCLE,
+    null,
+    (c, city) => then(suspendSession(c, city, id2), (b) => ({ kind: "done", detail: statusDetail(b) }))
+  );
+}
+function sessionStop(id2) {
+  return spec(
+    "session.stop",
+    "Stop turn",
+    id2,
+    "post-v0-city-by-city-name-session-by-id-stop",
+    LIFECYCLE,
+    null,
+    (c, city) => then(stopSession(c, city, id2), (b) => ({ kind: "done", detail: statusDetail(b) }))
+  );
+}
+function sessionClose(id2) {
+  return spec("session.close", "Close", id2, "post-v0-city-by-city-name-session-by-id-close", LIFECYCLE, {
+    question: `Close session ${id2}?`,
+    detail: "gc ends the session permanently: it stops its runtime and closes its session bead. A closed session cannot be woken again."
+  }, (c, city) => then(closeSession(c, city, id2), (b) => ({ kind: "done", detail: statusDetail(b) })));
+}
+function sessionKill(id2, force) {
+  const confirm = force ? {
+    question: `Force kill session ${id2}?`,
+    detail: "gc kills its runtime now, even with live background subagents or a hung runtime lease. Its work is kept and the session is left asleep."
+  } : {
+    question: `Kill session ${id2}?`,
+    detail: "gc kills its runtime now, without waiting for the current turn. Its work is kept and the session is left asleep."
+  };
+  return spec(
+    force ? "session.kill-force" : "session.kill",
+    force ? "Force kill" : "Kill",
+    id2,
+    "post-v0-city-by-city-name-session-by-id-kill",
+    LIFECYCLE,
+    confirm,
+    (c, city) => {
+      const answer = force ? killSession(c, city, id2, { force: true }) : killSession(c, city, id2);
+      return then(answer, (b) => ({ kind: "done", detail: statusDetail(b) }));
+    }
+  );
+}
+function sessionSubmit(id2, message, intent) {
+  const interrupt = intent === "interrupt_now";
+  return spec(
+    interrupt ? "session.interrupt" : "session.submit",
+    interrupt ? "Interrupt and send" : "Send",
+    id2,
+    "submit-session",
+    INPUT,
+    null,
+    (c, city) => then(submitSession(c, city, id2, { message, intent }), (b) => accepted(b, "session.submit"))
+  );
+}
+function sessionMessage(id2, message) {
+  return spec(
+    "session.message",
+    "Send as message",
+    id2,
+    "send-session-message",
+    INPUT,
+    null,
+    (c, city) => then(sendSessionMessage(c, city, id2, { message }), (b) => accepted(b, "session.message"))
+  );
+}
+function sessionRespond(id2, requestId, option) {
+  return spec(
+    "session.respond",
+    option,
+    id2,
+    "respond-session",
+    ANSWER,
+    null,
+    (c, city) => then(
+      respondSession(c, city, id2, { action: option, request_id: requestId }),
+      (b) => ({ kind: "done", detail: statusDetail(b) })
+    )
+  );
+}
+
 // src/commands.ts
 var id = (name) => ({ name, kind: "id" });
 var text = (name) => ({ name, kind: "text" });
@@ -3873,8 +3562,6 @@ var GRAMMAR = {
   wake: { mutating: true, args: [id("session")], summary: "wake a session (Wake)", build: (a) => ({ verb: "wake", city: at2(a, 0), session: at2(a, 1) }) },
   suspend: { mutating: true, args: [id("session")], summary: "suspend a session (Suspend)", build: (a) => ({ verb: "suspend", city: at2(a, 0), session: at2(a, 1) }) },
   stop: { mutating: true, args: [id("session")], summary: "stop a session's current turn (Stop turn)", build: (a) => ({ verb: "stop", city: at2(a, 0), session: at2(a, 1) }) },
-  pin: { mutating: true, args: [id("session")], summary: "pin a session awake (Pin)", build: (a) => ({ verb: "pin", city: at2(a, 0), session: at2(a, 1) }) },
-  unpin: { mutating: true, args: [id("session")], summary: "clear a session's pin (Unpin)", build: (a) => ({ verb: "unpin", city: at2(a, 0), session: at2(a, 1) }) },
   close: {
     mutating: true,
     args: [id("session")],
@@ -3969,10 +3656,10 @@ var GRAMMAR = {
   },
   "bead-close": {
     mutating: true,
-    args: [id("bead"), text("reason")],
+    args: [id("bead")],
     confirm: true,
-    summary: "close a bead with a reason, which may be empty (Close…, then Close bead)",
-    build: (a, confirm) => ({ verb: "bead-close", city: at2(a, 0), bead: at2(a, 1), reason: at2(a, 2), confirm })
+    summary: "close a bead (Close…, then Close)",
+    build: (a, confirm) => ({ verb: "bead-close", city: at2(a, 0), bead: at2(a, 1), confirm })
   },
   "bead-reopen": {
     mutating: true,
@@ -4129,8 +3816,7 @@ function beadSling(id2, agent) {
     }
   };
 }
-function beadClose(id2, reason) {
-  const why = reason.trim();
+function beadClose(id2) {
   return {
     kind: "bead.close",
     verb: "Close",
@@ -4139,11 +3825,11 @@ function beadClose(id2, reason) {
     idempotent: OPERATIONS["post-v0-city-by-city-name-bead-by-id-close"].idempotencyKey,
     confirm: {
       question: `Close bead ${id2}?`,
-      detail: why === "" ? "gc closes the bead, with no reason. Reopen brings it back." : `gc closes the bead with the reason "${why}". Reopen brings it back.`
+      detail: "gc closes the bead. Reopen brings it back."
     },
     refresh: MOVED,
     send: async (c, city) => {
-      const r = why === "" ? await closeBead(c, city, id2) : await closeBead(c, city, id2, { reason: why });
+      const r = await closeBead(c, city, id2);
       return r.ok ? ok({ kind: "done", detail: statusDetail(r.value) }) : r;
     }
   };
@@ -4304,21 +3990,13 @@ function step(m, event) {
 var ALL_DOMAINS = ["rigs", "agents", "sessions", "pending", "ready", "inProgress"];
 var SESSION_REFRESH = /* @__PURE__ */ new Set(["request.failed", "worker.operation"]);
 var BOARD_CHANGES = /* @__PURE__ */ new Set(["bead.created", "bead.updated", "bead.closed", "bead.deleted", "bead.dead_assignee_reopened"]);
-var PENDING = /* @__PURE__ */ new Set(["session.pending", "session.pending_cleared"]);
-var SESSION_LIFECYCLE = /* @__PURE__ */ new Set(["session.created", "session.closed"]);
-var HANDLED_BY_NAME = [...SESSION_REFRESH, ...BOARD_CHANGES, ...PENDING, ...SESSION_LIFECYCLE];
+var HANDLED_BY_NAME = [...SESSION_REFRESH, ...BOARD_CHANGES];
 function invalidationFor(events, known) {
   const inv = { domains: /* @__PURE__ */ new Set(), cities: false };
   for (const e of events) {
     const t = e.type;
     const subject = e.subject;
-    if (PENDING.has(t)) {
-      inv.domains.add("pending");
-    } else if (SESSION_LIFECYCLE.has(t)) {
-      inv.domains.add("sessions");
-      inv.domains.add("agents");
-      if (t === "session.closed") inv.domains.add("pending");
-    } else if (t.startsWith("session.") || t.startsWith("request.result.session.") || SESSION_REFRESH.has(t)) {
+    if (t.startsWith("session.") || t.startsWith("request.result.session.") || SESSION_REFRESH.has(t)) {
       inv.domains.add("sessions");
       inv.domains.add("agents");
     } else if (t.startsWith("bead.")) {
@@ -4334,6 +4012,33 @@ function invalidationFor(events, known) {
     }
   }
   return inv;
+}
+
+// src/actions/activity.ts
+function isPending(state) {
+  return state.kind === "sending" || state.kind === "polling" || state.kind === "watching";
+}
+function targetKey(t) {
+  switch (t.kind) {
+    case "session":
+    case "bead":
+      return `${t.kind}:${t.id}`;
+    case "new-bead":
+      return `new-bead:${t.title}`;
+    default:
+      return `${t.kind}:${t.name}`;
+  }
+}
+function targetText(t) {
+  switch (t.kind) {
+    case "session":
+    case "bead":
+      return `${t.kind} ${t.id}`;
+    case "new-bead":
+      return `new bead "${t.title}"`;
+    default:
+      return `${t.kind} ${t.name}`;
+  }
 }
 
 // src/vm/errorText.ts
@@ -4597,23 +4302,6 @@ function retryGate(entry, snapshot) {
   }
   return { allowed: true };
 }
-function successDetail(outcome) {
-  const op = outcome.operation;
-  const payload = outcome.event?.payload;
-  if (isUnrecognized(op)) return "succeeded";
-  if (op === "session.create") {
-    const p2 = decodeValue(SessionCreateSucceededPayloadSchema, payload, "get-request-outcome", "event.payload");
-    if (!p2.ok) return unreadable(p2.error);
-    const alias = p2.value.session.alias;
-    return `created session ${p2.value.session.id}${alias !== void 0 && alias !== "" ? ` (${alias})` : ""}`;
-  }
-  const p = op === "session.submit" ? decodeValue(SessionSubmitSucceededPayloadSchema, payload, "get-request-outcome", "event.payload") : decodeValue(SessionMessageSucceededPayloadSchema, payload, "get-request-outcome", "event.payload");
-  if (!p.ok) return unreadable(p.error);
-  return p.value.queued ? "queued: the session gets it when it next runs" : "delivered";
-}
-function unreadable(e) {
-  return `succeeded (gc's result could not be read: ${e.issues.join("; ")})`;
-}
 function newIdempotencyKey(random = Math.random) {
   const c = globalThis.crypto;
   if (c !== void 0 && typeof c.randomUUID === "function") return c.randomUUID();
@@ -4791,6 +4479,7 @@ var ActionLedger = class {
     rec.state = {
       kind: "polling",
       requestId: sent.requestId,
+      operation: sent.operation,
       afterSeq: sent.afterSeq,
       acceptedAt: now,
       polls: 0,
@@ -4804,10 +4493,30 @@ var ActionLedger = class {
     const token = rec.token;
     rec.state = { ...s, inFlight: true };
     this.commit();
-    getRequestOutcome(this.deps.client("events", rec.group), this.deps.city, s.requestId, s.afterSeq).then(
+    this.outcomeOf(this.deps.client("events", rec.group), s.requestId, s.operation, s.afterSeq).then(
       (r) => this.polled(rec, token, r),
-      (cause) => this.polled(rec, token, err(unknown2(s.requestId, "get-request-outcome", "unreadable-response", [String(cause)])))
+      (cause) => this.polled(rec, token, err(unknown2(s.requestId, rec.spec.operationId, "unreadable-response", [String(cause)])))
     );
+  }
+  /**
+   * Reads the feed for request `requestId`'s outcome: its failure first, then
+   * its success (an event type each, newest first). Null while neither is
+   * there yet.
+   */
+  async outcomeOf(c, requestId, operation, afterSeq) {
+    let missed = false;
+    for (const type of [FAILED_EVENT, RESULT_EVENT[operation]]) {
+      const r = await pollEvents(c, this.deps.city, { limit: OUTCOME_EVENT_LIMIT, type });
+      if (!r.ok) return r;
+      const found = findRequestEvent(r.value.items, OUTCOME_EVENT_LIMIT, type, requestId, afterSeq);
+      if (found.event !== null) {
+        if (type !== FAILED_EVENT) return ok({ kind: "succeeded", detail: succeededDetail(operation, found.event) });
+        const failed = failedOutcome(found.event);
+        return failed.ok ? ok({ kind: "failed", error: failed.value }) : failed;
+      }
+      missed ||= found.missed;
+    }
+    return ok(missed ? { kind: "missed" } : null);
   }
   polled(rec, token, r) {
     const s = rec.state;
@@ -4825,19 +4534,16 @@ var ActionLedger = class {
       return;
     }
     const outcome = r.value;
-    const failure2 = outcomeFailure(outcome);
-    if (failure2?.kind === "outcome-failed") {
-      this.resolve(rec, { kind: "failed", at: now, error: failure2 });
-    } else if (failure2?.kind === "outcome-unknown") {
-      this.resolve(rec, { kind: "unknown", at: now, error: { ...failure2, operationId: rec.spec.operationId } });
-    } else if (failure2 !== null) {
-      this.resolve(rec, { kind: "unknown", at: now, error: unknown2(s.requestId, rec.spec.operationId, "unreadable-response", [describe3(failure2)]) });
-    } else if (outcome.state === "succeeded") {
-      this.resolve(rec, { kind: "done", at: now, detail: successDetail(outcome), requestId: s.requestId, wrote: true });
-      this.startFollowUp(rec, void 0);
-    } else {
+    if (outcome === null) {
       rec.state = { ...next, lastError: null };
       this.commit();
+    } else if (outcome.kind === "failed") {
+      this.resolve(rec, { kind: "failed", at: now, error: outcome.error });
+    } else if (outcome.kind === "missed") {
+      this.resolve(rec, { kind: "unknown", at: now, error: unknown2(s.requestId, rec.spec.operationId, "outcome-events-missed") });
+    } else {
+      this.resolve(rec, { kind: "done", at: now, detail: outcome.detail, requestId: s.requestId, wrote: true });
+      this.startFollowUp(rec, void 0);
     }
   }
   /** The action goes on as `watch` (from its request's answer, with whether gc accepted a change, or from its previous step). */
@@ -5061,16 +4767,7 @@ function activityModel(activity, city, now) {
   return { rows: [...activity.entries].reverse().map((e) => row(e, city, now)), busy };
 }
 
-// src/gc/events.ts
-var BEAD_PAYLOAD_EVENTS = /* @__PURE__ */ new Set(["bead.created", "bead.updated", "bead.closed", "bead.deleted"]);
-function eventBead(e) {
-  if (!BEAD_PAYLOAD_EVENTS.has(e.type)) return ok(null);
-  const r = decodeValue(BeadEventPayloadSchema, e.payload, "get-v0-city-by-city-name-events", `event ${e.seq} ${e.type} payload`);
-  return r.ok ? ok(r.value.bead) : r;
-}
-
 // src/sync/closedList.ts
-var INFRASTRUCTURE = new Set(INFRASTRUCTURE_BEAD_TYPES);
 var CLOSED = "closed";
 var ClosedList = class {
   constructor(limit) {
@@ -5103,7 +4800,7 @@ var ClosedList = class {
   }
   /** gc reported a close at `seq`, with the bead as gc has it now. */
   closed(seq, bead) {
-    if (INFRASTRUCTURE.has(bead.issue_type)) {
+    if (isInfrastructure(bead)) {
       this.infrastructure = [...this.infrastructure.filter((id2) => id2 !== bead.id), bead.id].slice(-this.limit);
       return;
     }
@@ -5177,6 +4874,85 @@ function freshness(slot, now, input) {
   return { kind: "fresh", ageMs };
 }
 
+// src/sync/workQueries.ts
+var BOARD_LIMIT = 50;
+var MAX_CLOSED_RECENT = 20;
+var WORK_FETCH_LIMIT = 200;
+var SEED_PAGE = 100;
+var SEED_MAX_PAGES = 3;
+var MAX_SCOPES = 12;
+function scopesOf(city, rigs) {
+  return [city, ...rigs.filter((r) => r !== city)].slice(0, MAX_SCOPES);
+}
+var byNewest = (a, b) => a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
+function workOnly(list, limit) {
+  const work = list.items.filter((b) => !isInfrastructure(b));
+  return {
+    ...list,
+    items: work.slice(0, limit),
+    hidden: list.items.length - work.length,
+    more: work.length > limit || (list.next_cursor ?? "") !== "",
+    scopeErrors: []
+  };
+}
+async function readyWork(c, city) {
+  const r = await listReadyBeads(c, city);
+  return r.ok ? ok(workOnly(r.value, BOARD_LIMIT)) : r;
+}
+async function eachScope(scopes, read, limit) {
+  const items = [];
+  const unreadable2 = [];
+  const scopeErrors = [];
+  const seen = /* @__PURE__ */ new Set();
+  let hidden = 0;
+  let more = false;
+  let first = null;
+  for (const scope of scopes) {
+    const r = await read(scope);
+    if (!r.ok) {
+      if (r.error.kind === "cancelled" || backsOff(r.error)) return r;
+      scopeErrors.push({ scope, error: r.error });
+      continue;
+    }
+    first ??= r.value;
+    items.push(...r.value.items.filter((b) => !seen.has(b.id) && seen.add(b.id)));
+    unreadable2.push(...r.value.unreadable);
+    hidden += r.value.hidden;
+    more ||= r.value.more;
+  }
+  const failed = scopeErrors[0];
+  if (first === null) return failed === void 0 ? err({ kind: "cancelled", url: "", reason: "abandoned" }) : err(failed.error);
+  items.sort(byNewest);
+  return ok({ ...first, items: items.slice(0, limit), unreadable: unreadable2, hidden, more: more || items.length > limit, scopeErrors });
+}
+function inProgressWork(c, city, scopes) {
+  return eachScope(scopes, async (rig) => {
+    const r = await listBeads(c, city, { status: "in_progress", limit: WORK_FETCH_LIMIT, rig });
+    return r.ok ? ok(workOnly(r.value, BOARD_LIMIT)) : r;
+  }, BOARD_LIMIT);
+}
+function closedSeed(c, city, scopes, page, more) {
+  return eachScope(scopes, (rig) => closedScope(c, city, rig, page, more), MAX_CLOSED_RECENT);
+}
+async function closedScope(c, city, rig, page, more) {
+  const items = [];
+  const unreadable2 = [];
+  let cursor;
+  for (let n = 0; ; n++) {
+    const query = { status: "closed", limit: SEED_PAGE, rig };
+    const r = await listBeads(c, city, cursor === void 0 ? query : { ...query, cursor });
+    page();
+    if (!r.ok) return r;
+    const work = workOnly(r.value, Infinity);
+    unreadable2.push(...r.value.unreadable);
+    items.push(...work.items);
+    cursor = r.value.next_cursor;
+    if (items.length >= MAX_CLOSED_RECENT || cursor === void 0 || cursor === "" || n + 1 >= SEED_MAX_PAGES || !more()) {
+      return ok({ ...r.value, items: items.slice(0, MAX_CLOSED_RECENT), unreadable: unreadable2, hidden: 0, more: items.length > MAX_CLOSED_RECENT || cursor !== void 0, scopeErrors: [] });
+    }
+  }
+}
+
 // src/sync/transcript.ts
 var MAX_TURNS = 200;
 var PEEK_LINES = 40;
@@ -5187,26 +4963,11 @@ function peekTranscript(r) {
 function tooLarge(e) {
   return e.kind === "too-large" && e.direction === "response";
 }
-function transcriptQuery(cur) {
-  const last = cur?.format === "conversation" ? cur.turns.at(-1)?.id : void 0;
-  return last !== void 0 && last !== "" ? { after: last } : { tail: "1" };
-}
-function newest(turns, olderHidden) {
-  if (turns.length <= MAX_TURNS) return { turns, olderHidden };
-  return { turns: turns.slice(turns.length - MAX_TURNS), olderHidden: true };
-}
-function mergeTranscript(cur, after, r) {
+function transcriptOf(r) {
   const format = isUnrecognized(r.format) ? "text" : r.format;
-  if (cur !== null && after !== null && format === "conversation" && cur.format === "conversation") {
-    const known = new Set(cur.turns.map((t) => t.id).filter((id2) => id2 !== void 0));
-    const fresh = r.turns.filter((t) => t.id === void 0 || !known.has(t.id));
-    if (fresh.length === 0) return cur;
-    return { format, ...newest([...cur.turns, ...fresh], cur.olderHidden), bounded: false };
-  }
-  return { format, ...newest(r.turns, r.pagination?.has_older_messages === true), bounded: false };
-}
-function cursorInvalidated(e) {
-  return e.kind === "http" && e.status === 409 && e.problem?.code === "transcript-cursor-invalidated";
+  const olderHidden = r.pagination?.has_older_messages === true;
+  if (r.turns.length <= MAX_TURNS) return { format, turns: r.turns, olderHidden, bounded: false };
+  return { format, turns: r.turns.slice(r.turns.length - MAX_TURNS), olderHidden: true, bounded: false };
 }
 
 // src/sync/watcher.ts
@@ -5227,17 +4988,15 @@ function readEventPage(cursor, page) {
     above = page.items[next++]?.seq ?? above;
   }
   const newer = page.items.filter((e) => e.seq > cursor).sort((a, b) => a.seq - b.seq);
-  const newest2 = newer.at(-1)?.seq ?? cursor;
+  const newest = newer.at(-1)?.seq ?? cursor;
   const hole = newer.length > 0 && (newer[0]?.seq ?? 0) > cursor + 1;
-  if (unreadableNew) return { cursor: Math.max(newest2, page.total), newer, resync: "gap" };
-  return { cursor: newest2, newer, resync: hole ? "gap" : null };
+  if (unreadableNew) return { cursor: Math.max(newest, page.total), newer, resync: "gap" };
+  return { cursor: newest, newer, resync: hole ? "gap" : null };
 }
 
 // src/sync/store.ts
 var SESSION_PAGE = 500;
 var MAX_SESSION_ROWS = 2e3;
-var BOARD_LIMIT = 50;
-var MAX_CLOSED_RECENT = 20;
 var BEAD_FETCHES_PER_STEP = 10;
 var ERROR_RING = 100;
 var STEP_STALL_MS = 4 * RECLAIM_AFTER_MS;
@@ -5365,7 +5124,7 @@ var CityStore = class {
     }
     this.commit();
   }
-  /** Starts (or joins) watching a session's detail: transcript, wake reasons, pending prompt; returns the release. */
+  /** Starts (or joins) watching a session's detail: transcript, pending prompt; returns the release. */
   watchPeek(sessionId) {
     const p = this.peeks.get(sessionId);
     if (p) p.refs++;
@@ -5374,9 +5133,7 @@ var CityStore = class {
         ...freshSlot(),
         refs: 1,
         due: true,
-        restart: false,
         bounded: false,
-        wake: onDemand(),
         pending: { ...onDemand(), key: this.pendingKey(sessionId) }
       });
       this.commit();
@@ -5410,26 +5167,14 @@ var CityStore = class {
       this.commit();
     };
   }
-  /** Refetches a watched session's transcript, wake reasons and pending prompt at the next tick. */
+  /** Refetches a watched session's transcript and pending prompt at the next tick. */
   refreshDetail(sessionId) {
     const w = this.peeks.get(sessionId);
     if (!w) return;
-    for (const part of [w, w.wake, w.pending]) {
+    for (const part of [w, w.pending]) {
       part.held = false;
       part.due = true;
     }
-    this.commit();
-  }
-  /**
-   * Rereads a watched session's wake reasons at the next tick, even while a
-   * read is in flight: keep-awake asks after its unpin lands, so the read it
-   * decides on was asked after that.
-   */
-  refreshWake(sessionId) {
-    const w = this.peeks.get(sessionId);
-    if (!w) return;
-    w.wake.held = false;
-    w.wake.due = true;
     this.commit();
   }
   /** Refetches a bead fetched by id (a watched or active bead) at the next tick; a bead the store does not fetch by id is left alone. */
@@ -5492,9 +5237,7 @@ var CityStore = class {
     if (this.closedQueue.length > 0) return true;
     if (this.seed.due && !this.seed.held) return true;
     if ([...this.lookups.values()].some((b) => b.due && !b.held)) return true;
-    for (const [id2, w] of this.peeks) {
-      if (w.wake.due && !w.wake.held && this.templateOf(id2) !== void 0 || w.pending.due && !w.pending.held) return true;
-    }
+    for (const w of this.peeks.values()) if (w.pending.due && !w.pending.held) return true;
     return this.onScreen && [...this.peeks.values()].some((q) => q.due && !q.held);
   }
   async runStep(step2) {
@@ -5558,13 +5301,6 @@ var CityStore = class {
     await this.fetchClosed(step2);
     await this.fetchLookups(step2);
     for (const [id2, w] of [...this.peeks]) {
-      if (w.wake.due && !w.wake.held) {
-        if (this.templateOf(id2) === void 0) this.unlisted(w);
-        else {
-          if (!this.gateOpen(step2)) return;
-          await this.fetchWake(step2, id2);
-        }
-      }
       if (w.pending.due && !w.pending.held) {
         if (!this.gateOpen(step2)) return;
         await this.fetchSessionPending(step2, id2);
@@ -5614,11 +5350,9 @@ var CityStore = class {
       }
     }
     for (const w of this.peeks.values()) {
-      for (const part of [w.wake, w.pending]) {
-        if (part.held) {
-          part.held = false;
-          part.due = true;
-        }
+      if (w.pending.held) {
+        w.pending.held = false;
+        w.pending.due = true;
       }
     }
   }
@@ -5707,15 +5441,6 @@ var CityStore = class {
     const sessionIds = new Set((this.slots.sessions.value?.items ?? []).map((s) => s.id));
     return { sessionIds };
   }
-  workQuery(extra) {
-    const q = {
-      exclude_type: INFRASTRUCTURE_BEAD_TYPES,
-      limit: extra.limit
-    };
-    if (extra.sort) q.sort = extra.sort;
-    if (extra.status) q.status = extra.status;
-    return q;
-  }
   async load(step2, d, priority) {
     const c = this.deps.endpoint.client(priority, step2);
     const city = this.key.city;
@@ -5727,9 +5452,9 @@ var CityStore = class {
       case "pending":
         return await listPending(c, city);
       case "ready":
-        return await listWork(c, city, this.workQuery({ limit: BOARD_LIMIT }));
+        return await readyWork(c, city);
       case "inProgress":
-        return await listWork(c, city, this.workQuery({ limit: BOARD_LIMIT, status: "in_progress" }));
+        return await inProgressWork(c, city, this.scopes());
       default:
         return await this.loadSessions(step2, priority);
     }
@@ -5759,6 +5484,10 @@ var CityStore = class {
     }
     return { ok: true, value: out };
   }
+  /** The city and its rigs, as the work lists are read (workQueries.ts): the rigs list is fetched before the work domains. */
+  scopes() {
+    return scopesOf(this.key.city, (this.slots.rigs.value?.items ?? []).map((r) => r.name));
+  }
   async fetchDomain(step2, d, priority) {
     const startedAt = this.deps.clock.now();
     const r = await this.load(step2, d, priority);
@@ -5784,7 +5513,7 @@ var CityStore = class {
     this.commit();
   }
   async fetchSeed(step2) {
-    const r = await listWork(this.deps.endpoint.client("snapshot", step2), this.key.city, this.workQuery({ limit: MAX_CLOSED_RECENT, status: "closed", sort: "newest" }));
+    const r = await closedSeed(this.deps.endpoint.client("snapshot", step2), this.key.city, this.scopes(), () => this.progress(step2), () => this.current(step2));
     if (!this.current(step2)) return;
     this.progress(step2);
     if (this.settle(r, "closed-seed") && r.ok) {
@@ -5868,9 +5597,7 @@ var CityStore = class {
     const q = this.peeks.get(id2);
     if (!q) return;
     if (q.bounded) return this.fetchBoundedPeek(step2, id2, q);
-    const query = q.restart ? { tail: "1" } : transcriptQuery(q.value);
-    const after = "after" in query ? query.after : null;
-    const r = await getSessionTranscript(this.deps.endpoint.client("peek", step2), this.key.city, id2, query);
+    const r = await getSessionTranscript(this.deps.endpoint.client("peek", step2), this.key.city, id2, { tail: "1" });
     if (!this.current(step2)) return;
     this.progress(step2);
     if (this.peeks.get(id2) !== q) return;
@@ -5881,17 +5608,10 @@ var CityStore = class {
       this.commit();
       return;
     }
-    if (!r.ok && after !== null && cursorInvalidated(r.error)) {
-      q.restart = true;
-      q.due = true;
-      this.commit();
-      return;
-    }
     const ok2 = this.settle(r, `transcript:${id2}`);
     q.due = false;
     if (ok2 && r.ok) {
-      q.value = mergeTranscript(q.restart ? null : q.value, q.restart ? null : after, r.value);
-      q.restart = false;
+      q.value = transcriptOf(r.value);
       q.fetchedAt = this.deps.clock.now();
       q.error = null;
     } else if (!r.ok) {
@@ -5927,43 +5647,6 @@ var CityStore = class {
       part.due = false;
       part.held = true;
     }
-  }
-  /** A session's template from the session list: wake reasons are asked per template, so until it is known there is nothing to ask. */
-  templateOf(id2) {
-    return this.slots.sessions.value?.items.find((x) => x.id === id2)?.template;
-  }
-  /**
-   * A watched session missing from the session list has no template to ask
-   * its wake reasons by: it reads as not listed, and is asked once a list
-   * carries it (it stays due).
-   */
-  unlisted(w) {
-    if (this.slots.sessions.value === null || w.wake.value !== null) return;
-    w.wake.value = { listed: false, reasons: [], session: null };
-    w.wake.fetchedAt = this.deps.clock.now();
-    w.wake.error = null;
-    this.commit();
-  }
-  async fetchWake(step2, id2) {
-    const template = this.templateOf(id2);
-    const w = this.peeks.get(id2);
-    if (template === void 0 || !w) return;
-    w.wake.due = false;
-    const asked = this.deps.clock.now();
-    const r = await listSessions(this.deps.endpoint.client("peek", step2), this.key.city, { limit: SESSION_PAGE, template, wake_reasons: true });
-    if (!this.current(step2)) return;
-    this.progress(step2);
-    const ok2 = this.settle(r, `wake-reasons:${id2}`);
-    if (this.peeks.get(id2) !== w) return;
-    if (ok2 && r.ok) {
-      const listed = r.value.items.find((x) => x.id === id2);
-      w.wake.value = { listed: listed !== void 0, reasons: listed?.wake_reasons ?? [], session: listed ?? null };
-      w.wake.fetchedAt = asked;
-      w.wake.error = null;
-    } else if (!r.ok) {
-      this.failOnDemand(w.wake, r.error);
-    }
-    this.commit();
   }
   async fetchSessionPending(step2, id2) {
     const w = this.peeks.get(id2);
@@ -6059,7 +5742,7 @@ var CityStore = class {
       inProgress: this.slotOf(this.slots.inProgress, dirty("inProgress")),
       closed: { seed: this.seedSlot(), recent: this.closed.recent(), incomplete: this.incomplete, hidden: this.closed.hidden() },
       transcripts: new Map([...this.peeks].map(([id2, s]) => [id2, this.slotOf(s, s.due)])),
-      details: new Map([...this.peeks].map(([id2, w]) => [id2, { wakeReasons: this.slotOf(w.wake, w.wake.due), pending: this.slotOf(w.pending, w.pending.due) }])),
+      details: new Map([...this.peeks].map(([id2, w]) => [id2, { pending: this.slotOf(w.pending, w.pending.due) }])),
       beads: new Map([...this.lookups].map(([id2, b]) => [id2, this.slotOf(b, b.due)])),
       errors: this.errors,
       fetchStarts: { ...this.fetchStarts }
@@ -6118,27 +5801,25 @@ var URGENCY = {
   blocked: 1,
   error: 2,
   working: 3,
-  done: 4,
-  idle: 5,
-  unknown: 6,
-  lifecycle: 7
+  idle: 4,
+  unknown: 5,
+  lifecycle: 6
 };
 function status(kind, label2, source, detail = null, unrecognized = null) {
   return { kind, label: cleanLine(label2), source, detail: detail === null ? null : cleanLine(detail), unrecognized: unrecognized === null ? null : cleanLine(unrecognized) };
 }
-function drift2(value) {
-  return isUnrecognized(value) ? value.raw : value;
-}
-function fromProgram(p) {
-  const details = [];
-  if (p.progress !== void 0) details.push(`${p.progress}%`);
-  if (p.app !== void 0 && p.app !== "") details.push(p.app);
-  const detail = details.length > 0 ? details.join(" · ") : null;
-  if (isUnrecognized(p.state)) return status("unknown", `unknown (${p.state.raw})`, "program", detail, `program_status.state ${p.state.raw}`);
-  const kind = p.kind === void 0 ? null : drift2(p.kind);
-  const unrecognized = p.kind !== void 0 && isUnrecognized(p.kind) ? `program_status.kind ${p.kind.raw}` : null;
-  const label2 = kind === null ? p.state : `${p.state} (${kind})`;
-  return status(p.state, label2, "program", detail, unrecognized);
+function fromAgentState(a, detail) {
+  switch (a.state) {
+    case "working":
+    case "idle":
+    case "blocked":
+    case "error":
+      return status(a.state, a.state, "agent", detail);
+    case "waiting":
+      return status("idle", "waiting", "agent", detail);
+    default:
+      return status("unknown", `unknown (${a.state})`, "agent", detail, `agent state ${a.state}`);
+  }
 }
 function fromActivity(activity, detail) {
   if (activity === "in-turn") return status("working", "working (transcript)", "transcript", detail);
@@ -6146,24 +5827,20 @@ function fromActivity(activity, detail) {
   if (activity !== void 0 && activity !== "") return status("unknown", `unknown (${activity})`, "transcript", detail, `activity ${activity}`);
   return status("unknown", "unknown", "none", detail);
 }
-function liveStatus(x, detail = null) {
-  if (x.program_status !== void 0) return fromProgram(x.program_status);
-  return fromActivity(x.activity, detail);
-}
-function sessionStatus(s, pending) {
+function sessionStatus(s, pending, owner) {
   if (pending !== null) return status("needs-you", `needs you (${pending.kind})`, "pending");
   if (s.state !== ACTIVE) {
     const known = LIFECYCLE2[s.state];
     return status("lifecycle", known ?? s.state, "lifecycle", s.reason ?? null, known === void 0 ? `state ${s.state}` : null);
   }
-  return liveStatus(s);
+  if (owner?.running) return fromAgentState(owner, null);
+  return fromActivity(s.activity, null);
 }
 function agentStatus(a) {
   if (a.suspended) return status("lifecycle", "suspended", "lifecycle", a.unavailable_reason ?? null);
   if (!a.running) return status("lifecycle", LIFECYCLE2[a.state] ?? "not running", "lifecycle", a.unavailable_reason ?? null);
   const unavailable = !a.available ? `unavailable${a.unavailable_reason ? `: ${a.unavailable_reason}` : ""}` : null;
-  const live = liveStatus(a, unavailable);
-  return unavailable !== null && live.detail === null ? { ...live, detail: cleanLine(unavailable) } : live;
+  return fromAgentState(a, unavailable);
 }
 function urgency(s) {
   return URGENCY[s.kind];
@@ -6172,6 +5849,15 @@ function mostUrgent(list) {
   let best = null;
   for (const s of list) if (best === null || urgency(s) < urgency(best)) best = s;
   return best;
+}
+function ownerOf(agents) {
+  const byName = /* @__PURE__ */ new Map();
+  const bySession = /* @__PURE__ */ new Map();
+  for (const a of agents) {
+    byName.set(a.name, a);
+    if (a.session !== void 0) bySession.set(a.session.name, a);
+  }
+  return (s) => bySession.get(s.session_name) ?? byName.get(s.template);
 }
 
 // src/vm/agents.ts
@@ -6184,9 +5870,7 @@ function nonEmpty(...values) {
   return null;
 }
 function poolText(a) {
-  if (a.pool === void 0 || a.pool_limits === void 0) return null;
-  const { min, max } = a.pool_limits;
-  return `pool ${min}–${max < 0 ? "unlimited" : max}`;
+  return a.pool === void 0 || a.pool === "" ? null : `pool ${cleanLine(a.pool)}`;
 }
 function boardTitles(s) {
   const titles = /* @__PURE__ */ new Map();
@@ -6221,39 +5905,38 @@ function agentsModel(input) {
   const agents = s.agents.value?.items ?? [];
   const sessionList = s.sessions.value;
   const titles = boardTitles(s);
-  const drift3 = /* @__PURE__ */ new Set();
+  const drift2 = /* @__PURE__ */ new Set();
   const pending = /* @__PURE__ */ new Map();
   for (const p of s.pending.value?.items ?? []) pending.set(p.session_id, { kind: p.kind, requestId: p.request_id });
-  const row2 = (x) => {
-    const status2 = sessionStatus(x, pending.get(x.id) ?? null);
-    if (status2.unrecognized !== null) drift3.add(status2.unrecognized);
+  const ownerAgent = ownerOf(agents);
+  const row2 = (x, owner) => {
+    const status2 = sessionStatus(x, pending.get(x.id) ?? null, owner);
+    if (status2.unrecognized !== null) drift2.add(status2.unrecognized);
     return {
       id: cleanLine(x.id),
       label: cleanLine(nonEmpty(x.alias, x.display_name, x.title, x.session_name) ?? x.id),
       status: status2,
       activeBead: activeBead(x.active_bead, titles, s.beads),
       attached: x.attached,
-      transport: x.transport === void 0 ? null : cleanLine(x.transport),
       selected: x.id === selected
     };
   };
-  const byName = new Map(agents.map((a) => [a.name, a]));
   const joined = /* @__PURE__ */ new Map();
   const other = [];
   for (const x of sessionList?.items ?? []) {
-    const owner = (x.agent_name !== void 0 ? byName.get(x.agent_name) : void 0) ?? byName.get(x.template);
+    const owner = ownerAgent(x);
     if (!owner) {
-      other.push(row2(x));
+      other.push(row2(x, void 0));
       continue;
     }
     const rows = joined.get(owner.name) ?? [];
-    rows.push(row2(x));
+    rows.push(row2(x, owner));
     joined.set(owner.name, rows);
   }
   const agentRow2 = (a) => {
     const rows = joined.get(a.name) ?? [];
     const own2 = agentStatus(a);
-    if (rows.length === 0 && own2.unrecognized !== null) drift3.add(own2.unrecognized);
+    if (rows.length === 0 && own2.unrecognized !== null) drift2.add(own2.unrecognized);
     return {
       name: cleanLine(a.name),
       ref: a.name,
@@ -6316,13 +5999,12 @@ function agentsModel(input) {
     unreadable: unreadable2,
     banners,
     needsYou: pending.size,
-    drift: [...drift3]
+    drift: [...drift2]
   };
 }
 
 // src/vm/board.ts
 var EARLIER_DIVIDER = "earlier (by creation time)";
-var INFRASTRUCTURE2 = new Set(INFRASTRUCTURE_BEAD_TYPES);
 var STATES = { open: "open", in_progress: "in progress", blocked: "blocked", closed: "closed" };
 function beadState(status2, isBlocked) {
   if (isBlocked === true) return { text: "blocked", unrecognized: null };
@@ -6334,11 +6016,14 @@ function beadState(status2, isBlocked) {
 function optional2(v) {
   return v === void 0 || v.trim() === "" ? null : cleanLine(v);
 }
+function closeReasonOf(b) {
+  return optional2(b.metadata?.["close_reason"]);
+}
+function scopeBanners(errors) {
+  return errors.map((e) => `${cleanLine(e.scope)}: not read (${errorText(e.error)})`);
+}
 function priorityText(p) {
   return p === void 0 ? null : `P${p}`;
-}
-function isInfrastructure(b) {
-  return INFRASTRUCTURE2.has(b.issue_type);
 }
 function unreadableRows2(list) {
   return list.map((u) => `unreadable bead ${u.id === null ? `(entry ${u.index})` : cleanLine(u.id)}: ${errorText(u.error)}`);
@@ -6348,11 +6033,11 @@ function closedFreshness(s, now) {
 }
 function boardModel(input) {
   const { snapshot: s, now, selected } = input;
-  const drift3 = /* @__PURE__ */ new Set();
-  let hidden = s.closed.hidden;
+  const drift2 = /* @__PURE__ */ new Set();
+  const hidden = s.closed.hidden + [s.ready, s.inProgress].reduce((n, slot) => n + (slot.value?.hidden ?? 0), 0);
   const card3 = (b) => {
     const state = beadState(b.status, b.is_blocked);
-    if (state.unrecognized !== null) drift3.add(state.unrecognized);
+    if (state.unrecognized !== null) drift2.add(state.unrecognized);
     return {
       id: cleanLine(b.id),
       title: cleanLine(b.title),
@@ -6364,25 +6049,18 @@ function boardModel(input) {
       selected: b.id === selected
     };
   };
-  const closedCard = (b) => ({ ...card3(b), closeReason: optional2(b.close_reason) });
-  const shown = (items) => {
-    const kept = items.filter((b) => !isInfrastructure(b));
-    hidden += items.length - kept.length;
-    return kept;
-  };
+  const closedCard = (b) => ({ ...card3(b), closeReason: closeReasonOf(b) });
   const column2 = (slot, title, name, empty, f) => {
     const region = regionModel([[name, f]]);
-    const cards = shown(slot.value?.items ?? []).map(card3);
+    const cards = (slot.value?.items ?? []).map(card3);
     const unreadable2 = unreadableRows2(slot.value?.unreadable ?? []);
-    const read = slot.value?.items.length ?? 0;
-    const rows = read + unreadable2.length;
     return {
       title,
-      count: rows >= BOARD_LIMIT ? `${rows}+` : `${cards.length}`,
+      count: slot.value?.more ? `${cards.length}+` : `${cards.length}`,
       region,
       empty: region.kind === "ok" && cards.length === 0 && unreadable2.length === 0 ? empty : null,
       unreadable: unreadable2,
-      banners: [],
+      banners: scopeBanners(slot.value?.scopeErrors ?? []),
       cards
     };
   };
@@ -6395,9 +6073,9 @@ function boardModel(input) {
     const cur = latest.get(c.bead.id);
     if (!cur || c.seq > cur.seq) latest.set(c.bead.id, c);
   }
-  const recent = shown([...latest.values()].map((c) => ({ ...c.bead, seq: c.seq }))).filter((b) => !open.has(b.id)).sort((a, b) => b.seq - a.seq).slice(0, MAX_CLOSED_RECENT).map((b) => ({ ...closedCard(b), seq: b.seq }));
+  const recent = [...latest.values()].map((c) => ({ ...c.bead, seq: c.seq })).filter((b) => !open.has(b.id)).sort((a, b) => b.seq - a.seq).slice(0, MAX_CLOSED_RECENT).map((b) => ({ ...closedCard(b), seq: b.seq }));
   const listed = /* @__PURE__ */ new Set([...latest.keys()]);
-  const earlier = shown(s.closed.seed.value?.items ?? []).filter((b) => !listed.has(b.id) && !open.has(b.id)).slice(0, MAX_CLOSED_RECENT - recent.length).map(closedCard);
+  const earlier = (s.closed.seed.value?.items ?? []).filter((b) => !listed.has(b.id) && !open.has(b.id)).slice(0, MAX_CLOSED_RECENT - recent.length).map(closedCard);
   const closedRegion = regionModel([["closed", closedFreshness(s, now)]]);
   const closedUnreadable = unreadableRows2(s.closed.seed.value?.unreadable ?? []);
   const closed2 = {
@@ -6406,20 +6084,20 @@ function boardModel(input) {
     region: closedRegion,
     empty: closedRegion.kind === "ok" && recent.length + earlier.length === 0 && closedUnreadable.length === 0 ? "nothing closed yet" : null,
     unreadable: closedUnreadable,
-    banners: s.closed.incomplete ? ["may be incomplete: some closes were not fetched"] : [],
+    banners: [...s.closed.incomplete ? ["may be incomplete: some closes were not fetched"] : [], ...scopeBanners(s.closed.seed.value?.scopeErrors ?? [])],
     recent,
     earlier,
     divider: EARLIER_DIVIDER,
     incomplete: s.closed.incomplete
   };
   return {
-    filter: `hiding infrastructure beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")})`,
+    filter: `hiding gc bookkeeping beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")}, order runs, workflow steps)`,
     hidden,
     ready,
     inProgress,
     closed: closed2,
     unreadable: [...ready.unreadable, ...inProgress.unreadable, ...closed2.unreadable],
-    drift: [...drift3]
+    drift: [...drift2]
   };
 }
 function onBoard(s, id2) {
@@ -6427,9 +6105,9 @@ function onBoard(s, id2) {
     const hit = list?.items.find((b) => b.id === id2);
     if (hit) return hit;
   }
-  let newest2;
-  for (const c of s.closed.recent) if (c.bead.id === id2 && (!newest2 || c.seq > newest2.seq)) newest2 = c;
-  return newest2?.bead ?? s.closed.seed.value?.items.find((b) => b.id === id2);
+  let newest;
+  for (const c of s.closed.recent) if (c.bead.id === id2 && (!newest || c.seq > newest.seq)) newest = c;
+  return newest?.bead ?? s.closed.seed.value?.items.find((b) => b.id === id2);
 }
 function detailFacts(b, state) {
   const out = [["status", state]];
@@ -6475,54 +6153,18 @@ function beadDetailModel(input) {
     title: cleanLine(source.title),
     state,
     facts: detailFacts(source, state),
-    closeReason: optional2(source.close_reason),
+    closeReason: closeReasonOf(source),
     description,
     descriptionNote,
     region: regionModel([["bead", f]])
   };
 }
 
-// src/terminal/binding.ts
-var NO_ATTACH = {
-  acp: "this session runs over acp (a protocol, not a terminal): gc cannot attach to it",
-  subprocess: "this session runs as a plain subprocess: gc cannot attach to it"
-};
-function attachRefusal(transport) {
-  return transport !== void 0 && Object.hasOwn(NO_ATTACH, transport) ? NO_ATTACH[transport] ?? null : null;
-}
-function resolveBinding(input) {
-  const refused = attachRefusal(input.session.transport);
-  if (refused !== null) return err(refused);
-  const issue2 = gcBinIssue(input.gcBin) ?? cityPathIssue(input.cityPath) ?? sessionIdIssue(input.session.id);
-  if (issue2 !== null) return err(cleanLine(issue2));
-  return ok({
-    kind: "attach-tab",
-    target: { gcBin: input.gcBin, cityPath: input.cityPath, sessionId: input.session.id },
-    noStart: supportsNoStart(input.gcVersion)
-  });
-}
-
 // src/vm/detail.ts
-function keepAwakeText(k) {
-  if (k === null) return "Keep awake: not watched";
-  switch (k.kind) {
-    case "checking":
-      return "Keep awake: reading gc's wake reasons";
-    case "pinning":
-      return "Keep awake: pinning";
-    case "pinned":
-      return "Keep awake: pinned by this pane until it closes";
-    case "not-pinned":
-      return `Keep awake: ${cleanLine(k.why)}`;
-    case "failed":
-      return `Keep awake: failed: ${errorText(k.error)}`;
-  }
-}
 function capabilities(c) {
   const names = [];
   if (c.supports_follow_up) names.push("follow-up");
   if (c.supports_interrupt_now) names.push("interrupt");
-  if (c.supports_steer) names.push("steer");
   return names.length > 0 ? names.join(", ") : "none";
 }
 function facts(x) {
@@ -6531,17 +6173,11 @@ function facts(x) {
     ["state", `${x.state}, ${x.running ? "running" : "not running"}`],
     ["provider", x.provider]
   ];
-  if (x.transport !== void 0) out.push(["transport", x.transport]);
   out.push(["attached", x.attached ? "yes" : "no"]);
   if (x.active_bead !== void 0 && x.active_bead !== "") out.push(["active bead", x.active_bead]);
   if (x.last_active !== void 0) out.push(["last active", x.last_active]);
   if (x.submission_capabilities !== void 0) out.push(["input", capabilities(x.submission_capabilities)]);
   return out.map(([k, v]) => [k, cleanLine(v)]);
-}
-function wakeText(s) {
-  if (!s || s.value === null) return s?.error ? `unavailable: ${errorText(s.error)}` : "loading";
-  if (!s.value.listed) return "gc did not list this session under its template";
-  return s.value.reasons.length > 0 ? s.value.reasons.map(cleanLine).join(", ") : "none";
 }
 function pendingView(s) {
   if (!s || s.value === null) return s?.error ? { kind: "failed", error: errorText(s.error) } : { kind: "loading" };
@@ -6559,7 +6195,7 @@ function pendingView(s) {
 }
 function turnViews(t) {
   return t.turns.map((x, i) => ({
-    key: x.id !== void 0 && x.id !== "" ? cleanLine(x.id) : String(i),
+    key: String(i),
     role: t.format === "text" ? null : cleanLine(x.role),
     time: x.timestamp === void 0 ? null : cleanLine(x.timestamp),
     lines: cleanText(x.text).split("\n")
@@ -6586,15 +6222,12 @@ function detailModel(input) {
     kind: "session",
     id: cleanLine(x.id),
     ref: x.id,
-    title: cleanLine(`${x.agent_name ?? x.template} / ${label2}`),
-    status: sessionStatus(x, p ? { kind: p.kind, requestId: p.request_id } : null),
+    title: cleanLine(`${x.template} / ${label2}`),
+    status: sessionStatus(x, p ? { kind: p.kind, requestId: p.request_id } : null, ownerOf(s.agents.value?.items ?? [])(x)),
     facts: facts(x),
     output: outputView(s.transcripts.get(x.id), now),
-    wakeReasons: wakeText(detail?.wakeReasons),
-    keepAwake: keepAwakeText(input.keepAwake ?? null),
     pending: pendingView(detail?.pending),
-    canInterrupt: x.submission_capabilities?.supports_interrupt_now === true,
-    noTerminal: attachRefusal(x.transport)
+    canInterrupt: x.submission_capabilities?.supports_interrupt_now === true
   };
 }
 
@@ -6612,8 +6245,6 @@ function syncErrorText(e) {
       return `discovery made no progress for ${Math.round(e.idleMs / 1e3)} s and was started again`;
     case "tick-crashed":
       return cleanLine(`a periodic update failed: ${e.message}`);
-    case "pin-book-unreadable":
-      return `${e.entries} of the keep-awake pin records could not be read and were left as they are`;
     case "step-stalled":
       return `a refresh step made no progress for ${Math.round(e.idleMs / 1e3)} s and was abandoned`;
     default:
@@ -6626,9 +6257,9 @@ function iso(ms) {
 function diagnosticsModel(input) {
   const failures = [...input.entries].sort((a, b) => b.at - a.at).slice(0, DIAGNOSTICS_LIMIT).map((e) => ({ at: iso(e.at), source: cleanLine(e.source), text: syncErrorText(e.error) }));
   const unreadable2 = (input.unreadable ?? []).map((u) => ({ at: null, source: "gc", text: cleanLine(u) }));
-  const drift3 = input.drift.map((d) => ({ at: null, source: "gc", text: cleanLine(`value this version does not know: ${d}`) }));
+  const drift2 = input.drift.map((d) => ({ at: null, source: "gc", text: cleanLine(`value this version does not know: ${d}`) }));
   const notes = (input.notes ?? []).map((n) => ({ at: null, source: cleanLine(n.source), text: cleanLine(n.text) }));
-  return [...notes, ...failures, ...unreadable2, ...drift3];
+  return [...notes, ...failures, ...unreadable2, ...drift2];
 }
 
 // src/vm/header.ts
@@ -6832,7 +6463,6 @@ function probeDocument(input) {
       session: detail.id,
       status: detail.status.label,
       output: detail.output.text,
-      wake_reasons: detail.wakeReasons,
       // The cleaned prompt the pane shows; the raw answer values stay out of the file.
       pending: detail.pending.kind === "prompt" ? { kind: "prompt", requestId: detail.pending.requestId, promptKind: detail.pending.promptKind, prompt: detail.pending.prompt, options: detail.pending.options } : detail.pending
     },
@@ -6969,7 +6599,7 @@ function openTerminal(binding, name, deps) {
       return waitRunning(since, woken, polls + 1, r);
     }
   });
-  const send = async (c, city, key) => {
+  const send = async (c, city) => {
     const s = await getSession(c, city, id2);
     if (!s.ok) return s;
     switch (readiness(s.value)) {
@@ -6982,7 +6612,7 @@ function openTerminal(binding, name, deps) {
       case "not-running":
         break;
     }
-    const woke = await wakeSession(c, city, id2, key);
+    const woke = await wakeSession(c, city, id2);
     if (!woke.ok) {
       if (woke.error.kind === "outcome-unknown") return woke;
       return err({ kind: "attach-not-started", sessionId: id2, reason: "wake-refused", detail: errorText(woke.error) });
@@ -7000,6 +6630,17 @@ function openTerminal(binding, name, deps) {
     refresh: LIFECYCLE3,
     send
   };
+}
+
+// src/terminal/binding.ts
+function resolveBinding(input) {
+  const issue2 = gcBinIssue(input.gcBin) ?? cityPathIssue(input.cityPath) ?? sessionIdIssue(input.session.id);
+  if (issue2 !== null) return err(cleanLine(issue2));
+  return ok({
+    kind: "attach-tab",
+    target: { gcBin: input.gcBin, cityPath: input.cityPath, sessionId: input.session.id },
+    noStart: supportsNoStart(input.gcVersion)
+  });
 }
 
 // src/copy.ts
@@ -7045,7 +6686,6 @@ var CopyController = class {
   /** The new-bead form: the agents listed when it opened (gc's names), and the chosen one's index. */
   beadForm = null;
   /** The close-bead form, for this bead (gc's id). */
-  closingBead = null;
   notice = null;
   /** City-scoped errors already fed to the machine (each failure is a new object). */
   applied = /* @__PURE__ */ new WeakSet();
@@ -7130,8 +6770,7 @@ var CopyController = class {
       this.notice ?? "",
       this.gascityTabs.join(","),
       this.focusShown?.session ?? "",
-      this.focusNext?.session ?? "",
-      this.selected !== null ? JSON.stringify(this.city?.keepAwake(this.selected) ?? null) : ""
+      this.focusNext?.session ?? ""
     ].join("|");
     if (signature === this.signature) return false;
     this.signature = signature;
@@ -7166,7 +6805,7 @@ var CopyController = class {
       agents,
       board,
       beadDetail: s ? beadDetailModel({ snapshot: s, now, selected: this.selectedBead }) : { kind: "none" },
-      detail: s ? detailModel({ snapshot: s, now, selected: this.selected, keepAwake: this.selected !== null ? this.city?.keepAwake(this.selected) ?? null : null }) : { kind: "none" },
+      detail: s ? detailModel({ snapshot: s, now, selected: this.selected }) : { kind: "none" },
       activity: this.city ? activityModel(this.city.activity(), s, now) : null,
       dialog: this.dialog(),
       notice: this.notice,
@@ -7340,23 +6979,14 @@ var CopyController = class {
       }
     });
   }
-  /** Close… on the open bead: opens the close form (a reason, then Close). */
+  /** Close… on the open bead: asks first. */
   requestCloseBead() {
     this.requestCloseBeadFor(this.selectedBead);
   }
-  /** Close… on bead `bead`: opens the close form (the open bead's button, and the bead-close command). */
+  /** Close… on bead `bead` (the open bead's button, and the bead-close command): asks first. */
   requestCloseBeadFor(bead) {
     const id2 = this.beadRef(bead);
-    if (id2 === null) return;
-    this.clearDialogs();
-    this.closingBead = { id: id2 };
-  }
-  /** Closes the bead of the close form with `reason` (blank: none). Returns whether it was sent. */
-  closeBead(reason) {
-    const c = this.closingBead;
-    if (!c) return false;
-    this.closingBead = null;
-    return this.send(beadClose(c.id, reason));
+    if (id2 !== null) this.request(beadClose(id2));
   }
   /** Reopens the open bead. */
   reopenBead() {
@@ -7405,7 +7035,7 @@ var CopyController = class {
   /**
    * Opens session `id`'s terminal (the Open terminal button, the t key and
    * the attach command): refused unless gc lists the session in the running
-   * city this copy shows and its transport has a terminal to attach to.
+   * city this copy shows.
    * Returns whether it was sent.
    */
   openTerminal(id2) {
@@ -7418,7 +7048,7 @@ var CopyController = class {
     if (!settings.ok) return this.refuse(errorText(settings.error));
     const binding = resolveBinding({ session, cityPath: state.city.path, gcBin: settings.value.gcBin, gcVersion: state.endpoint.version });
     if (!binding.ok) return this.refuse(binding.error);
-    const name = `${session.agent_name ?? session.template}/${session.id}`;
+    const name = `${session.template}/${session.id}`;
     return this.send(openTerminal(binding.value, name, { host: this.deps.host.terminal, clock: this.deps.clock }));
   }
   /** "Show Gas City tab" in the "needs you" window: selects tab `tab`; a refusal from herdr is shown in the notice. */
@@ -7561,9 +7191,7 @@ var CopyController = class {
         return "sent";
       case "wake":
       case "suspend":
-      case "stop":
-      case "pin":
-      case "unpin": {
+      case "stop": {
         const id2 = this.resolveSession(c.session);
         if (id2 !== null) this.request(SESSION_SPECS[c.verb](id2));
         return "sent";
@@ -7634,13 +7262,8 @@ var CopyController = class {
       }
       case "bead-close":
         this.requestCloseBeadFor(c.bead);
-        if (this.closingBead === null) return "";
-        if (!c.confirm) {
-          ui.closeReason(c.reason);
-          return "asked";
-        }
-        this.closeBead(c.reason);
-        return "sent";
+        if (this.confirming === null) return "";
+        return this.answerAsked(c.confirm, 0);
       case "bead-reopen":
         this.reopenBeadFor(c.bead);
         return "sent";
@@ -7781,7 +7404,6 @@ var CopyController = class {
     this.confirming = null;
     this.creating = null;
     this.beadForm = null;
-    this.closingBead = null;
   }
   /** The city's agents by gc's qualified names, in gc's order. */
   agentNames() {
@@ -7832,13 +7454,6 @@ var CopyController = class {
         slingTo: target,
         slingToIndex: f.slingTo,
         note: target === null ? null : `Two gc calls: create the bead, then sling it to ${target}. A retry of the create reuses its key: gc deduplicates it within 30 min, not across a gc restart, and not after a gc-side error (gc then drops the key). ${SLING_MAY_ROUTE_TWICE}`
-      };
-    }
-    if (this.closingBead) {
-      return {
-        kind: "close-bead",
-        question: cleanLine(`Close bead ${this.closingBead.id}?`),
-        detail: "gc closes the bead with the reason below as its close reason (blank: none). Reopen brings it back."
       };
     }
     const c = this.confirming;
@@ -8017,7 +7632,7 @@ var CopyController = class {
     }), now);
   }
 };
-var SESSION_SPECS = { wake: sessionWake, suspend: sessionSuspend, stop: sessionStop, pin: sessionPin, unpin: sessionUnpin };
+var SESSION_SPECS = { wake: sessionWake, suspend: sessionSuspend, stop: sessionStop };
 var machineIds = /* @__PURE__ */ new WeakMap();
 var machineSeq = 0;
 function remember(m) {
@@ -8869,19 +8484,9 @@ function originOf2(url) {
 function storeId(apiUrl, city) {
   return `${apiUrl}\0${city}`;
 }
-function memoryBook() {
-  let value;
-  return {
-    read: () => value,
-    write: (v) => {
-      value = v;
-    }
-  };
-}
 var SyncRegistry = class {
   constructor(deps) {
     this.deps = deps;
-    this.pins = deps.pins ?? memoryBook();
     this.clock = deps.clock ?? systemClock;
     this.budget = new FetchBudget(deps.fetch, this.clock);
     this.random = deps.random ?? Math.random;
@@ -8895,7 +8500,6 @@ var SyncRegistry = class {
   pollers = /* @__PURE__ */ new Map();
   listeners = /* @__PURE__ */ new Set();
   onScreen = false;
-  pins;
   /** Subscribes a copy to a city on a loopback gc API; `not-loopback` otherwise. */
   subscribe(key) {
     const endpoint = this.endpointFor(key.apiUrl);
@@ -8924,17 +8528,7 @@ var SyncRegistry = class {
         refreshBead: (beadId) => store.refreshBead(beadId),
         newKey: this.deps.newKey ?? (() => newIdempotencyKey())
       });
-      const keepAwake = new KeepAwake({
-        key: store.key,
-        book: this.pins,
-        clock: this.clock,
-        start: (owner, spec2) => ledger.start(owner, spec2),
-        action: (actionId) => ledger.snapshot().entries.find((e) => e.id === actionId),
-        wake: (sessionId) => store.snapshot().details.get(sessionId)?.wakeReasons,
-        refreshWake: (sessionId) => store.refreshWake(sessionId),
-        onUnreadable: (entries) => store.noteError("keep-awake", { kind: "pin-book-unreadable", entries })
-      });
-      entry = { store, ledger, notifier: new NeedsYouNotifier(key.city), keepAwake, subs: 0 };
+      entry = { store, ledger, notifier: new NeedsYouNotifier(key.city), subs: 0 };
       this.stores.set(id2, entry);
     }
     entry.subs++;
@@ -9038,7 +8632,7 @@ var SyncRegistry = class {
     this.endpoints.delete(endpoint.baseUrl);
   }
   subscription(id2, entry, endpoint) {
-    const { store, ledger, notifier, keepAwake } = entry;
+    const { store, ledger, notifier } = entry;
     const owner = {};
     const watches = /* @__PURE__ */ new Set();
     let active = true;
@@ -9051,14 +8645,10 @@ var SyncRegistry = class {
       store.abandonStartedBy(owner);
       if (this.stores.get(id2) === entry && --entry.subs <= 0) {
         this.stores.delete(id2);
-        keepAwake.dispose();
         ledger.dispose();
         store.dispose();
         this.releaseEndpoint(endpoint, store);
       }
-    };
-    const disownOnPin = (spec2) => {
-      if ((spec2.kind === "session.pin" || spec2.kind === "session.unpin") && spec2.target.kind === "session") keepAwake.disown(spec2.target.id);
     };
     const watch = (release2) => {
       const once = () => {
@@ -9076,7 +8666,6 @@ var SyncRegistry = class {
           this.budget.reclaim();
           store.tick(owner);
           ledger.tick(owner);
-          keepAwake.tick(owner);
           const s = store.snapshot();
           const now = this.clock.now();
           const batch = notifier.observe(s.pending.value, s.sessions.value, now);
@@ -9091,14 +8680,8 @@ var SyncRegistry = class {
       watchPeek: (sessionId) => {
         if (!active) return () => {
         };
-        const release2 = store.watchPeek(sessionId);
-        keepAwake.open(sessionId);
-        return watch(() => {
-          release2();
-          keepAwake.release(sessionId);
-        });
+        return watch(store.watchPeek(sessionId));
       },
-      keepAwake: (sessionId) => keepAwake.state(sessionId),
       watchBead: (beadId) => active ? watch(store.watchBead(beadId)) : () => {
       },
       refreshDetail: (sessionId) => {
@@ -9113,13 +8696,10 @@ var SyncRegistry = class {
       client: () => endpoint.client("mutation"),
       act: (spec2, key) => {
         if (!active) return -1;
-        disownOnPin(spec2);
         return ledger.start(owner, spec2, key);
       },
       retryAction: (actionId) => {
         if (!active) return err("this view has closed");
-        const spec2 = ledger.snapshot().entries.find((e) => e.id === actionId)?.spec;
-        if (spec2) disownOnPin(spec2);
         return ledger.retry(owner, actionId, store.snapshot());
       },
       refreshAction: (actionId) => {
@@ -9247,11 +8827,6 @@ function renderDialog(d, theme2, actions, inputs) {
     return form.child(h_flex().id("gascity-dialog-buttons").gap(8).child(button("gascity-dialog-create", "Start session", (cx) => actions.createSession(cx))).child(cancel));
   }
   if (d.kind === "new-bead") return newBeadForm(d, theme2, actions, inputs, cancel);
-  if (d.kind === "close-bead") {
-    let form = v_flex().id("gascity-dialog").gap(4).child(label("gascity-dialog-question", d.question)).child(muted(label("gascity-dialog-detail", d.detail), theme2));
-    if (inputs !== null) form = form.child(field("gascity-dialog-reason", "Reason:", inputs.closeReason));
-    return form.child(h_flex().id("gascity-dialog-buttons").gap(8).child(button("gascity-dialog-close-bead", "Close bead", (cx) => actions.closeBead(cx))).child(cancel));
-  }
   if (d.kind === "pick") {
     const picks = d.choices.map((c, i) => button(`gascity-dialog-pick-${i}`, c, (cx) => actions.confirm(i, cx)));
     return v_flex().id("gascity-dialog").gap(4).child(label("gascity-dialog-question", d.question)).child(muted(label("gascity-dialog-detail", d.detail), theme2)).child(h_flex().id("gascity-dialog-buttons").gap(8).children([...picks, cancel]));
@@ -9382,7 +8957,7 @@ function beadActions(m, activity, theme2, actions) {
   const one = (key, text2, busy, onClick) => busy ? waiting(`gascity-bead-action-${key}`, text2, "under way", theme2) : button(`gascity-bead-action-${key}`, `${text2}${key === "reopen" ? "" : "…"}`, onClick);
   const buttons = m.closed ? [one("reopen", "Reopen", isBusy(activity, beadReopen(m.ref)), (cx) => actions.reopenBead(cx))] : [
     one("sling", "Sling", isBusy(activity, beadSling(m.ref, "")), (cx) => actions.requestSling(cx)),
-    one("close", "Close", isBusy(activity, beadClose(m.ref, "")), (cx) => actions.requestCloseBead(cx))
+    one("close", "Close", isBusy(activity, beadClose(m.ref)), (cx) => actions.requestCloseBead(cx))
   ];
   return h_flex3().id("gascity-bead-actions").gap(8).children(buttons);
 }
@@ -9436,24 +9011,21 @@ function pendingText(p) {
       ];
   }
 }
-function terminalButton(id2, noTerminal, ctx, theme2, actions) {
+function terminalButton(id2, ctx, theme2, actions) {
   const key = "gascity-action-terminal";
-  if (noTerminal !== null) return waiting(key, "Open terminal", noTerminal, theme2);
   if (isBusy(ctx.activity, { kind: "session.attach", target: { kind: "session", id: id2 } })) return waiting(key, "Open terminal", "under way", theme2);
   return button(key, "Open terminal", (cx) => actions.openTerminal(id2, cx));
 }
-function actionBar(id2, noTerminal, ctx, theme2, actions) {
+function actionBar(id2, ctx, theme2, actions) {
   const specs = [
     ["wake", sessionWake(id2)],
     ["suspend", sessionSuspend(id2)],
     ["stop", sessionStop(id2)],
-    ["pin", sessionPin(id2)],
-    ["unpin", sessionUnpin(id2)],
     ["close", sessionClose(id2)]
   ];
   const buttons = specs.map(([key, spec2]) => isBusy(ctx.activity, spec2) ? waiting(`gascity-action-${key}`, spec2.verb, "under way", theme2) : button(`gascity-action-${key}`, spec2.confirm ? `${spec2.verb}…` : spec2.verb, (cx) => actions.act(spec2, cx)));
   const kill = isBusy(ctx.activity, sessionKill(id2, false)) || isBusy(ctx.activity, sessionKill(id2, true)) ? waiting("gascity-action-kill", "Kill", "under way", theme2) : button("gascity-action-kill", "Kill…", (cx) => actions.requestKill(id2, cx));
-  return h_flex4().id("gascity-detail-actions").gap(8).children([terminalButton(id2, noTerminal, ctx, theme2, actions), ...buttons, kill]);
+  return h_flex4().id("gascity-detail-actions").gap(8).children([terminalButton(id2, ctx, theme2, actions), ...buttons, kill]);
 }
 function answers(p, actions) {
   if (p.kind !== "prompt" || p.options.length === 0) return null;
@@ -9471,7 +9043,7 @@ function renderDetail(m, theme2, actions, ctx) {
   if (m.kind === "none") return null;
   const close = div4().id("gascity-detail-close").on_click((_, cx) => actions.close(cx)).child("Close");
   if (m.kind === "gone") return v_flex4().id("gascity-detail").gap(4).child(label("gascity-detail-gone", m.text)).child(close);
-  let el = v_flex4().id("gascity-detail").gap(4).child(h_flex4().id("gascity-detail-head").gap(8).child(label("gascity-detail-title", `Detail: ${m.title}`)).child(close)).child(label("gascity-detail-status", m.status.detail === null ? m.status.label : `${m.status.label} · ${m.status.detail}`)).child(actionBar(m.ref, m.noTerminal, ctx, theme2, actions)).child(muted(label("gascity-detail-facts", m.facts.map(([k, v]) => `${k}: ${v}`).join(" · ")), theme2)).child(label("gascity-detail-wake", `Wake reasons: ${m.wakeReasons}`)).child(label("gascity-detail-keep-awake", m.keepAwake));
+  let el = v_flex4().id("gascity-detail").gap(4).child(h_flex4().id("gascity-detail-head").gap(8).child(label("gascity-detail-title", `Detail: ${m.title}`)).child(close)).child(label("gascity-detail-status", m.status.detail === null ? m.status.label : `${m.status.label} · ${m.status.detail}`)).child(actionBar(m.ref, ctx, theme2, actions)).child(muted(label("gascity-detail-facts", m.facts.map(([k, v]) => `${k}: ${v}`).join(" · ")), theme2));
   pendingText(m.pending).forEach((t, i) => {
     el = el.child(label(`gascity-detail-pending-${i}`, t));
   });
@@ -9605,8 +9177,7 @@ function registry2() {
   return sharedRegistry(() => new SyncRegistry({
     fetch: hostFetch,
     onError: (key, entry) => logError(`gascity: ${key.city}: ${entry.source}: ${syncErrorText(entry.error)}`),
-    onNeedsYou: postNeedsYou,
-    pins: { read: readOwnPins, write: writeOwnPins }
+    onNeedsYou: postNeedsYou
   }));
 }
 function visibility() {
@@ -9670,9 +9241,6 @@ function createBead2(copy, inputs) {
   if (!copy.createBead(beadForm(inputs))) return;
   for (const i of [inputs.beadTitle, inputs.beadDescription, inputs.beadPriority, inputs.beadLabels]) i.set_value("");
 }
-function closeBead2(copy, inputs) {
-  if (copy.closeBead(inputs.closeReason.value())) inputs.closeReason.set_value("");
-}
 function clearBox(message, box) {
   message.set_value("");
   box.typedFor = null;
@@ -9684,7 +9252,6 @@ function inputsFor(copy, box) {
   const beadDescription = InputState.new({ placeholder: "description (optional)" });
   const beadPriority = InputState.new({ placeholder: "priority, e.g. 2 (optional)" });
   const beadLabels = InputState.new({ placeholder: "labels, comma-separated (optional)" });
-  const closeReason = InputState.new({ placeholder: "close reason (optional)" });
   message.on("change", () => {
     if (message.value().trim() === "") box.typedFor = null;
     else box.typedFor ??= copy.selectedSession();
@@ -9697,13 +9264,9 @@ function inputsFor(copy, box) {
     if (copy.createSession(alias.value())) alias.set_value("");
     cx.notify();
   });
-  const inputs = { message, alias, beadTitle, beadDescription, beadPriority, beadLabels, closeReason };
+  const inputs = { message, alias, beadTitle, beadDescription, beadPriority, beadLabels };
   beadTitle.on("submit", (_, cx) => {
     createBead2(copy, inputs);
-    cx.notify();
-  });
-  closeReason.on("submit", (_, cx) => {
-    closeBead2(copy, inputs);
     cx.notify();
   });
   return inputs;
@@ -9718,7 +9281,6 @@ function uiFor(state, inputs, cx) {
     retry: () => {
       cx.spawn((task) => state.copy.retry(taskOf(task)));
     },
-    closeReason: (reason) => inputs?.closeReason.set_value(reason),
     beadTitle: (title) => inputs?.beadTitle.set_value(title)
   };
 }
@@ -9813,10 +9375,6 @@ function actionsFor(state, inputs) {
       copy.requestCloseBead();
       cx.notify();
     },
-    closeBead: (cx) => {
-      if (inputs !== null) closeBead2(copy, inputs);
-      cx.notify();
-    },
     reopenBead: (cx) => {
       copy.reopenBead();
       cx.notify();
@@ -9850,7 +9408,7 @@ var GasCity = class extends View {
     if (state.kind !== "ready") return;
     const inputs = inputsFor(state.copy, state.box);
     this.inputs = inputs;
-    const boxes = [inputs.message, inputs.alias, inputs.beadTitle, inputs.beadDescription, inputs.beadPriority, inputs.beadLabels, inputs.closeReason];
+    const boxes = [inputs.message, inputs.alias, inputs.beadTitle, inputs.beadDescription, inputs.beadPriority, inputs.beadLabels];
     state.drafts.any = () => boxes.some((b) => b.value().trim() !== "");
     if (typeof cx.focus_handle === "function") state.focus.handle = cx.focus_handle();
     if (state.overlay !== null) {

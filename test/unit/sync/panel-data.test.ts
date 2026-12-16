@@ -1,12 +1,12 @@
 // What the agents panel needs from the sync engine, under herdr's ownership
-// rule (fakes.ts FakeHost): an open detail's wake reasons and pending prompt
+// rule (fakes.ts FakeHost): an open detail's pending prompt
 // on demand, active-bead titles the board does not carry, the shared city
 // list poll, discovery probes through the shared fetch budget, and requests
 // that a closed copy took with it, which are cancellations, not gc timeouts.
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { resolveEndpoint } from "../../../src/discovery/resolve.ts";
-import { pinSession } from "../../../src/gc/ops.ts";
+import { wakeSession } from "../../../src/gc/ops.ts";
 import { RECLAIM_AFTER_MS } from "../../../src/sync/budget.ts";
 import { CITIES_FAST_MS, CITIES_SLOW_MS } from "../../../src/sync/cities.ts";
 import { SyncRegistry, TICK_MS, type CitiesSubscription, type Subscription } from "../../../src/sync/registry.ts";
@@ -60,31 +60,6 @@ afterEach(() => {
 });
 
 describe("an open detail", () => {
-  test("asks for the session's wake reasons once (they cost gc a runtime probe per session), and again only on refresh", async () => {
-    const { host, gc, open } = setup();
-    const a = await open();
-    await host.advance(1000);
-    const start = gc.seen.length;
-    a.sub.watchPeek("sc-20");
-    await host.advance(20_000);
-    const wake = gc.paths(start).filter((p) => p.includes("wake_reasons=true"));
-    expect(wake).toEqual(["/v0/city/scratch/sessions?limit=500&template=worker&wake_reasons=true"]);
-    expect(a.sub.snapshot().details.get("sc-20")?.wakeReasons.value).toMatchObject({ listed: true, reasons: ["session", "config"], session: { id: "sc-20", state: "active", running: true } });
-    a.sub.refreshDetail("sc-20");
-    await host.advance(1000);
-    expect(gc.paths(start).filter((p) => p.includes("wake_reasons=true")).length).toBe(2);
-  });
-
-  test("a session gc does not list under its template has no wake reasons, said so instead of guessed", async () => {
-    const { host, gc, open } = setup();
-    gc.override = (req) => (req.query.get("wake_reasons") === "true" ? { status: 200, body: { items: [], total: 0 } } : undefined);
-    const a = await open();
-    await host.advance(1000);
-    a.sub.watchPeek("sc-5");
-    await host.advance(2000);
-    expect(a.sub.snapshot().details.get("sc-5")?.wakeReasons.value).toEqual({ listed: false, reasons: [], session: null });
-  });
-
   test("fetches the session's pending prompt on open and when the city's pending list changes for it", async () => {
     const { host, gc, open } = setup();
     let pending: unknown[] = [];
@@ -107,31 +82,10 @@ describe("an open detail", () => {
     await host.advance(10_000);
     expect(gc.count("/session/sc-20/pending", start)).toBe(1);
     pending = [{ session_id: "sc-20", request_id: "r-1", kind: "permission" }];
-    gc.emit({ type: "session.pending", subject: "sc-20" });
+    gc.emit({ type: "session.updated", subject: "sc-20" });
     await host.advance(3000);
     expect(gc.count("/session/sc-20/pending", start)).toBe(2);
     expect(a.sub.snapshot().details.get("sc-20")?.pending.value?.pending?.options).toEqual(["approve", "deny"]);
-  });
-
-  test("wake reasons read for the previous pane are dropped after a reopen: the new pane reads its own", async () => {
-    const { host, gc, open } = setup();
-    const a = await open();
-    await host.advance(1000);
-    gc.override = (req) => (req.query.get("wake_reasons") === "true" ? { hold: true } : undefined);
-    let release = a.sub.watchPeek("sc-20");
-    await host.advance(TICK_MS * 4);
-    expect(gc.heldCount()).toBe(1);
-    release();
-    release = a.sub.watchPeek("sc-20");
-    gc.override = null;
-    const start = gc.seen.length;
-    // The stale read lands saying pinned: the new pane must not take it as its own read.
-    const row = (fixtureBody("get-v0-city-by-city-name-sessions", "wake-reasons") as { items: object[] }).items[0];
-    gc.release(200, { items: [{ ...row, wake_reasons: ["pin"] }], total: 1 });
-    await host.advance(TICK_MS * 4);
-    expect(gc.paths(start).filter((p) => p.includes("wake_reasons=true"))).toHaveLength(1);
-    expect(a.sub.snapshot().details.get("sc-20")?.wakeReasons.value?.reasons).toEqual(["session", "config"]);
-    release();
   });
 
   test("a pending prompt read for the previous pane is dropped after a reopen: the new pane reads its own", async () => {
@@ -153,15 +107,6 @@ describe("an open detail", () => {
     release();
   });
 
-  test("a session missing from gc's session list has no template to ask by: its wake reasons say it is not listed", async () => {
-    const { host, open } = setup();
-    const a = await open();
-    await host.advance(1000);
-    a.sub.watchPeek("sc-404");
-    await host.advance(2000);
-    expect(a.sub.snapshot().details.get("sc-404")?.wakeReasons.value).toEqual({ listed: false, reasons: [], session: null });
-  });
-
   test("releasing the last watch drops the detail", async () => {
     const { host, open } = setup();
     const a = await open();
@@ -176,7 +121,7 @@ describe("an open detail", () => {
 describe("active beads", () => {
   const withActive = () => {
     const body = fixtureBody("get-v0-city-by-city-name-sessions", "ok") as { items: Record<string, unknown>[] };
-    return { ...body, items: body.items.map((s, i) => (i === 0 ? { ...s, active_bead: "fe-99" } : i === 1 ? { ...s, active_bead: "sc-18" } : s)) };
+    return { ...body, items: body.items.map((s, i) => (i === 0 ? { ...s, active_bead: "fe-99" } : i === 1 ? { ...s, active_bead: "gc-24" } : s)) };
   };
 
   test("a session's active bead that is not on the board is fetched by id, once; one on the board is not", async () => {
@@ -185,7 +130,7 @@ describe("active beads", () => {
     const a = await open();
     await host.advance(20_000);
     expect(gc.count("/bead/fe-99")).toBe(1);
-    expect(gc.count("/bead/sc-18")).toBe(0);
+    expect(gc.count("/bead/gc-24")).toBe(0);
     expect(a.sub.snapshot().beads.get("fe-99")?.value?.id).toBe("fe-99");
   });
 
@@ -332,10 +277,10 @@ describe("requests a closed copy took with it", () => {
     down = false;
     await host.advance(2000); // the probe goes out and hangs: the one request the degraded endpoint may have
     await host.run(a.owner, () => {
-      void pinSession(a.sub.client(), CITY, "sc-20");
+      void wakeSession(a.sub.client(), CITY, "sc-20");
     });
     await host.runTurns();
-    expect(gc.count("/pin")).toBe(0);
+    expect(gc.count("/wake")).toBe(0);
     const starts = host.starts.length;
     await close(a);
     expect(host.starts.slice(starts)).toEqual([]);

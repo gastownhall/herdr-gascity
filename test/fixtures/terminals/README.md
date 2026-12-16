@@ -9,8 +9,8 @@ wrapper `exec`s an interactive shell, so the terminal stays with the same
 argv and `program.shell` becomes true.
 
 - `no-attach`: a local space (active) with the mod tab and a shell tab; a remote space.
-- `attach-running`: plus a terminal whose current program is our attach of sc-20.
+- `attach-running`: plus a terminal whose current program is our attach of gc-38.
 - `attach-ended`: the same terminal after the attach exited (`program.shell: true`).
-- `attach-remote`: a running attach of sc-20 in the remote space only.
+- `attach-remote`: a running attach of gc-38 in the remote space only.
 - `remote-active`: the active space is on another machine; a local space exists.
 - `remote-only`: no local space at all.

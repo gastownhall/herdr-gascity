@@ -78,16 +78,18 @@ describe("visibility reads", () => {
 });
 
 describe("agents panel", () => {
-  test("rigs → agents → sessions, with status, pool, and sessions that match no agent never dropped", async () => {
+  test("rigs → agents → sessions, with status from the agent's state, and sessions that match no agent never dropped", async () => {
     const mod = await running();
     const root = mod.render();
-    expect(text(root, "gascity-group-0")).toBe("▾ rig: frontend · 2 agents · 1 running");
+    expect(text(root, "gascity-group-0")).toBe("▾ rig: scratch-rig · 1 agents · 0 running");
     expect(text(root, "gascity-group-1")).toBe("▾ city");
     expect(text(root, "gascity-agents-age")).toMatch(/^data \d+ s old$/);
     const all = textOf(findById(root, "gascity-agents-body")!);
-    expect(all).toContain("frontend/builder · pool 0–unlimited · unknown");
-    expect(all).toContain("session sc-6: frontend/builder · unknown · no active bead");
-    expect(all).toContain("session sc-20:");
+    expect(all).toContain("scratch-rig/core.control-dispatcher · stopped");
+    expect(all).toContain("canary.canary-agent-gc-38 · pool canary.canary-agent · idle");
+    // a session no agent is running is listed under "Other sessions", never dropped
+    expect(all).toContain("session gc-28: canary.rec-mxpei3b1 · unknown · no active bead");
+    expect(all).toContain("session gc-38: canary.canary-agent-1 · idle");
   });
 
   test("clicking a group collapses it", async () => {
@@ -98,17 +100,16 @@ describe("agents panel", () => {
     expect(findById(mod.render(), "gascity-agent-0-0")).toBeDefined();
   });
 
-  test("clicking a session opens its detail: output as plain lines, wake reasons, pending prompt; Close closes it", async () => {
+  test("clicking a session opens its detail: output as plain lines, pending prompt; Close closes it", async () => {
     const mod = await running();
-    const builder = findById(mod.render(), "gascity-agent-0-1-session-0")!;
+    const builder = findById(mod.render(), "gascity-agent-1-0-session-0")!;
     builder.handlers.on_click!({}, mod.cx);
     for (let i = 0; i < 3; i++) await mod.tick();
     const root = mod.render();
-    expect(text(root, "gascity-detail-title")).toBe("Detail: frontend/builder / frontend/builder");
+    expect(text(root, "gascity-detail-title")).toBe("Detail: canary.canary-agent / canary.canary-agent-1");
     expect(text(root, "gascity-detail-line-0")).toBe("CANARY READY");
     expect(text(root, "gascity-detail-line-1")).toBe("second line");
-    expect(text(root, "gascity-detail-wake")).toBe("Wake reasons: gc did not list this session under its template");
-    expect(text(root, "gascity-detail-pending-0")).toBe("Pending prompt: this session's provider has none");
+    expect(text(root, "gascity-detail-pending-0")).toBe("Pending prompt: none");
     mod.click("gascity-detail-close");
     expect(findById(mod.render(), "gascity-detail")).toBeUndefined();
   });
@@ -120,7 +121,7 @@ describe("agents panel", () => {
       pagination: { has_older_messages: true, total_message_count: 9, returned_message_count: 2, total_compactions: 1 },
     };
     const mod = await running({ route: (url) => (new URL(url).pathname.endsWith("/transcript") ? { status: 200, body: conversation } : base(url)) });
-    findById(mod.render(), "gascity-agent-0-1-session-0")!.handlers.on_click!({}, mod.cx);
+    findById(mod.render(), "gascity-agent-1-0-session-0")!.handlers.on_click!({}, mod.cx);
     for (let i = 0; i < 3; i++) await mod.tick();
     const root = mod.render();
     expect(text(root, "gascity-detail-older")).toBe("older turns are not shown");
@@ -141,7 +142,7 @@ describe("agents panel", () => {
     for (let i = 0; i < 3; i++) await mod.tick(2_500);
     const root = mod.render();
     expect(text(root, "gascity-agents-error")).toBe("sessions: gc answered 500: db down");
-    expect(text(root, "gascity-agents-body")).toContain("session sc-20:");
+    expect(text(root, "gascity-agents-body")).toContain("session gc-38:");
   });
 
   test("gc-supplied text is drawn without control characters", async () => {
@@ -193,7 +194,7 @@ describe("diagnostics and the probe", () => {
       schema: "gascity-herdr-probe/4", herdr_version: "0.1.14", connection: { text: "connected" }, city: "scratch",
       discovery: { source: "default", url: BASE }, visibility: { on_screen: true },
     });
-    expect(doc.sessions.map((s: { id: string }) => s.id).sort()).toEqual(["sc-20", "sc-5", "sc-6"]);
+    expect(doc.sessions.map((s: { id: string }) => s.id).sort()).toEqual(["gc-13", "gc-28", "gc-38"]);
     expect(doc.exec_log).toEqual([{ at: expect.any(Number), kind: "exec", argv: ["gc", "supervisor", "status", "--json"] }]);
     void mod;
   });

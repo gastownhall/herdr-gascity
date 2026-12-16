@@ -110,16 +110,27 @@ export const OPERATIONS = {
     response: S.SessionTranscriptGetResponseSchema,
     item: null,
   },
-  "get-v0-city-by-city-name-work-ready": {
+  "get-v0-city-by-city-name-beads-ready": {
     method: "GET",
-    path: "/v0/city/{cityName}/work/ready",
+    path: "/v0/city/{cityName}/beads/ready",
     pathParams: ["cityName"],
     csrf: false,
     idempotencyKey: false,
     body: null,
     success: 200,
-    response: S.WorkReadyBodySchema,
-    item: S.ReadyBeadSchema,
+    response: S.ListBodyBeadSchema,
+    item: S.BeadSchema,
+  },
+  "get-v0-city-by-city-name-beads": {
+    method: "GET",
+    path: "/v0/city/{cityName}/beads",
+    pathParams: ["cityName"],
+    csrf: false,
+    idempotencyKey: false,
+    body: null,
+    success: 200,
+    response: S.ListBodyBeadSchema,
+    item: S.BeadSchema,
   },
   "get-v0-city-by-city-name-bead-by-id": {
     method: "GET",
@@ -143,23 +154,12 @@ export const OPERATIONS = {
     response: S.ListBodyWireEventSchema,
     item: S.TypedEventStreamEnvelopeSchema,
   },
-  "get-request-outcome": {
-    method: "GET",
-    path: "/v0/city/{cityName}/request/{requestId}",
-    pathParams: ["cityName","requestId"],
-    csrf: false,
-    idempotencyKey: false,
-    body: null,
-    success: 200,
-    response: S.RequestOutcomeSchema,
-    item: null,
-  },
   "create-session": {
     method: "POST",
     path: "/v0/city/{cityName}/sessions",
     pathParams: ["cityName"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: "SessionCreateBody",
     success: 202,
     response: S.AsyncAcceptedBodySchema,
@@ -170,7 +170,7 @@ export const OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/submit",
     pathParams: ["cityName","id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: "SessionSubmitInputBody",
     success: 202,
     response: S.AsyncAcceptedBodySchema,
@@ -181,7 +181,7 @@ export const OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/messages",
     pathParams: ["cityName","id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: "SessionMessageInputBody",
     success: 202,
     response: S.AsyncAcceptedBodySchema,
@@ -192,7 +192,7 @@ export const OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/respond",
     pathParams: ["cityName","id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: "SessionRespondInputBody",
     success: 202,
     response: S.SessionRespondOutputBodySchema,
@@ -203,7 +203,7 @@ export const OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/wake",
     pathParams: ["cityName","id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: null,
     success: 200,
     response: S.OKWithIDResponseBodySchema,
@@ -214,10 +214,10 @@ export const OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/suspend",
     pathParams: ["cityName","id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: null,
     success: 200,
-    response: S.SessionCommandStatusBodySchema,
+    response: S.OKResponseBodySchema,
     item: null,
   },
   "post-v0-city-by-city-name-session-by-id-stop": {
@@ -225,8 +225,8 @@ export const OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/stop",
     pathParams: ["cityName","id"],
     csrf: true,
-    idempotencyKey: true,
-    body: "SessionStopBody",
+    idempotencyKey: false,
+    body: null,
     success: 200,
     response: S.OKWithIDResponseBodySchema,
     item: null,
@@ -236,10 +236,10 @@ export const OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/close",
     pathParams: ["cityName","id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: null,
     success: 200,
-    response: S.SessionCommandStatusBodySchema,
+    response: S.OKResponseBodySchema,
     item: null,
   },
   "post-v0-city-by-city-name-session-by-id-kill": {
@@ -247,32 +247,10 @@ export const OPERATIONS = {
     path: "/v0/city/{cityName}/session/{id}/kill",
     pathParams: ["cityName","id"],
     csrf: true,
-    idempotencyKey: true,
+    idempotencyKey: false,
     body: null,
     success: 200,
     response: S.OKWithIDResponseBodySchema,
-    item: null,
-  },
-  "post-v0-city-by-city-name-session-by-id-pin": {
-    method: "POST",
-    path: "/v0/city/{cityName}/session/{id}/pin",
-    pathParams: ["cityName","id"],
-    csrf: true,
-    idempotencyKey: false,
-    body: null,
-    success: 200,
-    response: S.SessionResponseSchema,
-    item: null,
-  },
-  "post-v0-city-by-city-name-session-by-id-unpin": {
-    method: "POST",
-    path: "/v0/city/{cityName}/session/{id}/unpin",
-    pathParams: ["cityName","id"],
-    csrf: true,
-    idempotencyKey: false,
-    body: null,
-    success: 200,
-    response: S.SessionResponseSchema,
     item: null,
   },
   "post-v0-city-by-city-name-agent-by-base-by-action": {
@@ -336,7 +314,7 @@ export const OPERATIONS = {
     pathParams: ["cityName","id"],
     csrf: true,
     idempotencyKey: false,
-    body: "BeadCloseBody",
+    body: null,
     success: 200,
     response: S.OKResponseBodySchema,
     item: null,
@@ -385,13 +363,13 @@ export interface OperationTypes {
   };
   "get-v0-city-by-city-name-sessions": {
     path: { cityName: string; };
-    query: { "cursor"?: string; "limit"?: number; "state"?: string; "template"?: string; "peek"?: boolean; "wake_reasons"?: boolean; };
+    query: { "cursor"?: string; "limit"?: number; "state"?: string; "template"?: string; "peek"?: boolean; };
     body: undefined;
     decoded: Listed<T.ListBodySessionResponse, T.SessionResponse>;
   };
   "get-v0-city-by-city-name-session-by-id": {
     path: { cityName: string; id: string; };
-    query: { "peek"?: boolean; "peek_lines"?: number; "peek_strict"?: boolean; "exact_id"?: boolean; };
+    query: { "peek"?: boolean; "peek_lines"?: number; "exact_id"?: boolean; };
     body: undefined;
     decoded: T.SessionResponse;
   };
@@ -413,11 +391,17 @@ export interface OperationTypes {
     body: undefined;
     decoded: T.SessionTranscriptGetResponse;
   };
-  "get-v0-city-by-city-name-work-ready": {
+  "get-v0-city-by-city-name-beads-ready": {
     path: { cityName: string; };
-    query: { "assignee"?: string; "unassigned"?: boolean; "metadata_field"?: readonly string[]; "exclude_type"?: readonly string[]; "exclude_label"?: readonly string[]; "sort"?: "oldest" | "newest"; "limit"?: number; "status"?: "open" | "in_progress" | "blocked" | "closed"; };
+    query: { "index"?: string; "wait"?: string; };
     body: undefined;
-    decoded: Listed<T.WorkReadyBody, T.ReadyBead>;
+    decoded: Listed<T.ListBodyBead, T.Bead>;
+  };
+  "get-v0-city-by-city-name-beads": {
+    path: { cityName: string; };
+    query: { "index"?: string; "wait"?: string; "cursor"?: string; "limit"?: number; "status"?: string; "type"?: string; "label"?: string; "assignee"?: string; "rig"?: string; "all"?: boolean; };
+    body: undefined;
+    decoded: Listed<T.ListBodyBead, T.Bead>;
   };
   "get-v0-city-by-city-name-bead-by-id": {
     path: { cityName: string; id: string; };
@@ -430,12 +414,6 @@ export interface OperationTypes {
     query: { "index"?: string; "wait"?: string; "cursor"?: string; "limit"?: number; "type"?: string; "actor"?: string; "since"?: string; };
     body: undefined;
     decoded: Listed<T.ListBodyWireEvent, T.TypedEventStreamEnvelope>;
-  };
-  "get-request-outcome": {
-    path: { cityName: string; requestId: string; };
-    query: { "after_seq": string; };
-    body: undefined;
-    decoded: T.RequestOutcome;
   };
   "create-session": {
     path: { cityName: string; };
@@ -471,37 +449,25 @@ export interface OperationTypes {
     path: { cityName: string; id: string; };
     query: {};
     body: undefined;
-    decoded: T.SessionCommandStatusBody;
+    decoded: T.OKResponseBody;
   };
   "post-v0-city-by-city-name-session-by-id-stop": {
     path: { cityName: string; id: string; };
     query: {};
-    body: T.SessionStopBody | undefined;
+    body: undefined;
     decoded: T.OKWithIDResponseBody;
   };
   "post-v0-city-by-city-name-session-by-id-close": {
     path: { cityName: string; id: string; };
     query: { "delete"?: boolean; };
     body: undefined;
-    decoded: T.SessionCommandStatusBody;
+    decoded: T.OKResponseBody;
   };
   "post-v0-city-by-city-name-session-by-id-kill": {
     path: { cityName: string; id: string; };
-    query: { "force"?: boolean; };
+    query: {};
     body: undefined;
     decoded: T.OKWithIDResponseBody;
-  };
-  "post-v0-city-by-city-name-session-by-id-pin": {
-    path: { cityName: string; id: string; };
-    query: {};
-    body: undefined;
-    decoded: T.SessionResponse;
-  };
-  "post-v0-city-by-city-name-session-by-id-unpin": {
-    path: { cityName: string; id: string; };
-    query: {};
-    body: undefined;
-    decoded: T.SessionResponse;
   };
   "post-v0-city-by-city-name-agent-by-base-by-action": {
     path: { cityName: string; base: string; action: "suspend" | "resume"; };
@@ -536,7 +502,7 @@ export interface OperationTypes {
   "post-v0-city-by-city-name-bead-by-id-close": {
     path: { cityName: string; id: string; };
     query: {};
-    body: T.BeadCloseBody | undefined;
+    body: undefined;
     decoded: T.OKResponseBody;
   };
   "post-v0-city-by-city-name-bead-by-id-reopen": {

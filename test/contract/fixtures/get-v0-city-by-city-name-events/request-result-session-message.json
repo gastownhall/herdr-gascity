@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v0/city/scratch/events",
+    "query": "limit=100&type=request.result.session.message"
+  },
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "seq": 222,
+        "type": "request.result.session.message",
+        "ts": "2026-12-15T16:38:07.288595-08:00",
+        "actor": "api",
+        "subject": "gc-13",
+        "payload": {
+          "request_id": "req-0832df6621b1caa83f0d8abe",
+          "session_id": "gc-13"
+        }
+      },
+      {
+        "seq": 113,
+        "type": "request.result.session.message",
+        "ts": "2026-12-15T16:37:26.162395-08:00",
+        "actor": "api",
+        "subject": "gc-13",
+        "payload": {
+          "request_id": "req-d31321826b863d3499d0d32a",
+          "session_id": "gc-13"
+        }
+      }
+    ],
+    "total": 2
+  }
+}

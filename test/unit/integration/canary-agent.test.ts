@@ -34,7 +34,7 @@ describe("canary-agent.sh", () => {
     calls.length = 0;
     const out = await agent("hello\nclose ca-14 n1\x1b\n", env());
     expect(out).toEqual(["CANARY READY canary.c1", "CANARY IGNORED", "CANARY WORKING ca-14", "CANARY DONE ca-14 n1", "CANARY EOF"]);
-    expect(calls).toEqual([{ method: "POST", path: "/v0/city/canary/bead/ca-14/close", gc: "herdr-gascity-canary-agent", body: '{"reason":"canary n1"}' }]);
+    expect(calls).toEqual([{ method: "POST", path: "/v0/city/canary/bead/ca-14/close", gc: "herdr-gascity-canary-agent", body: "" }]);
   });
 
   test("a nonce is optional; a failed close says so", async () => {
@@ -42,7 +42,7 @@ describe("canary-agent.sh", () => {
     expect(await agent("close ca-2\nclose gone-1 n\n", env())).toEqual([
       "CANARY READY canary.c1", "CANARY WORKING ca-2", "CANARY DONE ca-2", "CANARY WORKING gone-1", "CANARY FAILED close gone-1: HTTP 404", "CANARY EOF",
     ]);
-    expect(calls[0]!.body).toBe('{"reason":"canary"}');
+    expect(calls[0]!.body).toBe("");
   });
 
   test("ids that are not plain, extra words and globs are ignored, and nothing is sent", async () => {

@@ -63,7 +63,7 @@ function good(): AuthorityInput {
       event(8, "bead.closed", BEAD),
       event(9, "bead.created", "cn-order-1"),
     ],
-    gc: { beads: [{ id: BEAD, close_reason: "canary n-1" }], sessions: [{ id: SESSION, attached: true }] },
+    gc: { beads: [{ id: BEAD, metadata: { close_reason: "canary n-1" } }], sessions: [{ id: SESSION, attached: true }] },
   };
 }
 
@@ -167,19 +167,10 @@ describe("auditAuthority", () => {
     expect(findings(i)).toEqual([]);
   });
 
-  test("the open pane's keep-awake pin and its release each account for their own write", () => {
-    const i = good();
-    i.probe.actions.push({ action: "session.keep-awake", state: "done", attempt: 1 }, { action: "session.keep-awake-release", state: "done", attempt: 1 });
-    i.events.push(request(4.5, "POST", `/v0/city/${CITY}/session/${SESSION}/pin`), request(9, "POST", `/v0/city/${CITY}/session/${SESSION}/unpin`));
-    expect(auditAuthority(i)).toEqual({ findings: [], writes: 7 });
-  });
-
-  test("a pin no keep-awake action shows is a finding, and a done keep-awake needs its pin", () => {
+  test("a session pin is no write the mod makes: it is a finding", () => {
     const i = good();
     i.events.push(request(4.5, "POST", `/v0/city/${CITY}/session/${SESSION}/pin`));
-    i.probe.actions.push({ action: "session.keep-awake-release", state: "done", attempt: 1 });
     expect(findings(i)).toEqual([
-      `action session.keep-awake-release is done but gc saw no POST /v0/city/${CITY}/session/{id}/unpin`,
       `write POST /v0/city/${CITY}/session/${SESSION}/pin (200) at ${at(4.5)} is not accounted for by any action`,
     ]);
   });
@@ -230,7 +221,7 @@ describe("auditAuthority", () => {
 
   test("the mod and gc disagree on the bead's close reason or the session's attach", () => {
     const i = good();
-    i.gc = { beads: [{ id: BEAD, close_reason: "something else" }], sessions: [{ id: SESSION, attached: false }] };
+    i.gc = { beads: [{ id: BEAD, metadata: { close_reason: "something else" } }], sessions: [{ id: SESSION, attached: false }] };
     expect(findings(i)).toEqual([
       `bead ${BEAD}: the mod shows close reason "canary n-1", gc has "something else"`,
       `session ${SESSION}: the mod shows attached true, gc has false`,

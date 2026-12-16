@@ -5,12 +5,13 @@
 // fetches and timers never settle.
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { pinSession } from "../../../src/gc/ops.ts";
+import { wakeSession } from "../../../src/gc/ops.ts";
+import { MAX_CLOSED_RECENT } from "../../../src/sync/workQueries.ts";
 import { RECLAIM_AFTER_MS } from "../../../src/sync/budget.ts";
 import { SyncRegistry, TICK_MS, type Subscription } from "../../../src/sync/registry.ts";
 import { PEEK_LINES } from "../../../src/sync/store.ts";
 import {
-  ERROR_RING, MAX_CLOSED_RECENT, MAX_SESSION_ROWS, SESSION_PAGE, STEP_STALL_MS, domainFreshness, type EventBatch,
+  ERROR_RING, MAX_SESSION_ROWS, SESSION_PAGE, STEP_STALL_MS, domainFreshness, type EventBatch,
 } from "../../../src/sync/store.ts";
 import { boardModel } from "../../../src/vm/board.ts";
 import { FakeGc, FakeHost, fixtureBody, flush, type Owner } from "./fakes.ts";
@@ -22,7 +23,17 @@ function beadPayload(id: string, status: string, extra: Record<string, unknown> 
 
 const API = "http://127.0.0.1:8372";
 const CITY = "scratch";
-const WORK = "exclude_type=session&exclude_type=message&exclude_type=molecule&exclude_type=gate";
+/** The work board's reads of the scratch city: its ready list, then each scope (the city and its one rig) for in progress and the closed seed. */
+const READY = "/v0/city/scratch/beads/ready";
+const IN_PROGRESS = ["scratch", "scratch-rig"].map((rig) => `/v0/city/scratch/beads?status=in_progress&limit=200&rig=${rig}`);
+const SEED = ["scratch", "scratch-rig"].map((rig) => `/v0/city/scratch/beads?status=closed&limit=100&rig=${rig}`);
+
+/** A closed-seed answer of plain work beads (the recorded seed is nearly all order-run bookkeeping, which the board hides). */
+function workSeed(ids: readonly string[]) {
+  const items = ids.map((id) => ({ id, title: `bead ${id}`, status: "closed", issue_type: "task", labels: [], created_at: "2026-11-09T00:00:00Z" }));
+  return { items, total: items.length };
+}
+const closedSeed = (ids: readonly string[]) => (req: { query: URLSearchParams }) => (req.query.get("status") === "closed" ? { status: 200, body: workSeed(ids) } : undefined);
 
 interface Copy {
   owner: Owner;
@@ -288,7 +299,7 @@ describe("closing copies (herdr cancels a closed copy's tasks)", () => {
     await host.advance(1000);
     gc.override = () => ({ hold: true });
     // ten mutations hold both slots in turn, ahead of a's reads, for longer than the stall limit
-    for (let i = 0; i < 10; i++) void pinSession(a.sub.client(), CITY, `s-${i}`);
+    for (let i = 0; i < 10; i++) void wakeSession(a.sub.client(), CITY, `s-${i}`);
     await host.advance(STEP_STALL_MS + 5000);
     expect(a.sub.snapshot().errors.some((e) => e.source === "step" && e.error.kind === "step-stalled")).toBe(true);
     gc.override = null;
@@ -326,17 +337,15 @@ describe("initial load", () => {
       "/v0/city/scratch/agents",
       "/v0/city/scratch/sessions?limit=500",
       "/v0/city/scratch/pending",
-      `/v0/city/scratch/work/ready?${WORK}&limit=50`,
-      `/v0/city/scratch/work/ready?${WORK}&limit=50&status=in_progress`,
-      `/v0/city/scratch/work/ready?${WORK}&limit=20&sort=newest&status=closed`,
+      READY, ...IN_PROGRESS, ...SEED,
     ]));
     const s = a.sub.snapshot();
     expect(s.connection).toEqual({ kind: "connected" });
     expect(s.events.cursor).toBe(1);
-    expect(s.sessions.value?.items.map((x) => x.id)).toEqual(["sc-20", "sc-6", "sc-5"]);
-    expect(s.rigs.value?.items.map((r) => r.name)).toEqual(["frontend"]);
-    expect(s.ready.value?.items.length).toBe(4);
-    expect(s.closed.seed.value?.items.length).toBe(20);
+    expect(s.sessions.value?.items.map((x) => x.id)).toEqual(["gc-38", "gc-28", "gc-13"]);
+    expect(s.rigs.value?.items.map((r) => r.name)).toEqual(["scratch-rig"]);
+    expect(s.ready.value?.items.length).toBe(2);
+    expect(s.closed.seed.value?.items.length).toBeGreaterThan(0);
     for (const d of ["rigs", "agents", "sessions", "pending", "ready", "inProgress"] as const) {
       expect(s[d].error).toBeNull();
       expect(s[d].fetchedAt).toBe(host.now());
@@ -355,7 +364,7 @@ describe("initial load", () => {
     const { host, gc, open } = setup();
     await open();
     await host.advance(130_000);
-    expect(gc.paths().filter((p) => p.includes("status=closed")).length).toBe(1);
+    expect(gc.paths().filter((p) => p.includes("status=closed")).length).toBe(SEED.length);
   });
 
   test("sessions follow next_cursor in pages of 500 up to 2000 rows, then say so", async () => {
@@ -406,9 +415,9 @@ describe("event watcher → targeted refetches", () => {
     gc.total = 3; // seq 3 is appended between gc's page read and its total
     await host.advance(1000);
     gc.total = null;
-    gc.events.push({ seq: 3, type: "session.pending", subject: "sc-20" });
+    gc.events.push({ seq: 3, type: "session.updated", subject: "sc-20" });
     await host.advance(2000);
-    expect(batches.map((b) => b.events.map((e) => `${e.seq}:${e.type}`))).toEqual([["2:session.woke"], ["3:session.pending"]]);
+    expect(batches.map((b) => b.events.map((e) => `${e.seq}:${e.type}`))).toEqual([["2:session.woke"], ["3:session.updated"]]);
     expect(a.sub.snapshot().events.resyncs).toBe(0);
   });
 
@@ -429,25 +438,24 @@ describe("event watcher → targeted refetches", () => {
     await host.advance(1000);
     const start = gc.seen.length;
     gc.emit(
-      { type: "bead.updated", subject: "sc-74", payload: beadPayload("sc-74", "open") },
+      { type: "bead.updated", subject: "gc-45", payload: beadPayload("gc-45", "open") },
       { type: "bead.updated", subject: "zz-1", payload: beadPayload("zz-1", "open") },
       { type: "bead.deleted", subject: "fe-1", payload: beadPayload("fe-1", "open") },
     );
     await host.advance(1500);
     expect(gc.paths(start).slice(1).sort()).toEqual([
-      `/v0/city/scratch/work/ready?${WORK}&limit=50`,
-      `/v0/city/scratch/work/ready?${WORK}&limit=50&status=in_progress`,
-    ]);
+      READY, ...IN_PROGRESS,
+    ].sort());
   });
 
   test("a board column refetched after a gap is the newest word on its beads (no stale per-bead copies)", async () => {
     const { host, gc, open } = setup();
-    const ready = fixtureBody("get-v0-city-by-city-name-work-ready", "ready") as { items: { id: string; title: string }[] };
+    const ready = fixtureBody("get-v0-city-by-city-name-beads-ready", "ready") as { items: { id: string; title: string }[] };
     const id = ready.items[0]?.id ?? "";
     let version = "v1";
     gc.override = (req) =>
-      req.path.endsWith("/work/ready") && !req.query.get("status")
-        ? { status: 200, body: { items: ready.items.map((b, i) => (i === 0 ? { ...b, title: `title ${version}` } : b)) } }
+      req.path.endsWith("/beads/ready")
+        ? { status: 200, body: { total: ready.items.length, items: ready.items.map((b, i) => (i === 0 ? { ...b, title: `title ${version}` } : b)) } }
         : undefined;
     const a = await open();
     await host.advance(1000);
@@ -466,13 +474,14 @@ describe("event watcher → targeted refetches", () => {
     const a = await open();
     await host.advance(1000);
     const start = gc.seen.length;
-    gc.emit({ type: "bead.closed", subject: "fe-1" }, { type: "bead.closed", subject: "sc-74" });
+    gc.emit({ type: "bead.closed", subject: "fe-1" }, { type: "bead.closed", subject: "gc-45" });
     await host.advance(1500);
     expect(gc.count("/bead/fe-1", start)).toBe(1);
-    expect(gc.count("/bead/sc-74", start)).toBe(1);
-    expect(gc.count("/work/ready", start)).toBe(2);
+    expect(gc.count("/bead/gc-45", start)).toBe(1);
+    expect(gc.count("/beads/ready", start)).toBe(1);
+    expect(gc.paths(start).filter((p) => p.includes("status=in_progress"))).toEqual(IN_PROGRESS);
     const closed = a.sub.snapshot().closed;
-    expect(closed.recent.map((c) => [c.bead.id, c.seq])).toEqual([["sc-74", 3], ["fe-1", 2]]);
+    expect(closed.recent.map((c) => [c.bead.id, c.seq])).toEqual([["gc-45", 3], ["fe-1", 2]]);
     expect(closed.incomplete).toBe(false);
   });
 
@@ -483,7 +492,7 @@ describe("event watcher → targeted refetches", () => {
     const start = gc.seen.length;
     gc.emit(...Array.from({ length: 12 }, (_, i) => ({ type: "bead.closed", subject: `b-${i}` })));
     await host.advance(1500);
-    expect(gc.count("", start) - 3).toBe(10); // minus the event poll and the two column refetches
+    expect(gc.count("", start) - 4).toBe(10); // minus the event poll, the ready read and the in-progress reads (one per scope)
     const closed = a.sub.snapshot().closed;
     expect(closed.recent.length).toBe(10);
     expect(closed.recent[0]?.bead.id).toBe("b-11");
@@ -509,10 +518,10 @@ describe("event watcher → targeted refetches", () => {
     const a = await open();
     await host.advance(1000);
     const start = gc.seen.length;
-    gc.emit({ type: "bead.closed", subject: "fe-1", payload: beadPayload("fe-1", "closed", { close_reason: "done" }) });
+    gc.emit({ type: "bead.closed", subject: "fe-1", payload: beadPayload("fe-1", "closed", { metadata: { close_reason: "done" } }) });
     await host.advance(1500);
     expect(gc.count("/bead/fe-1", start)).toBe(0);
-    expect(a.sub.snapshot().closed.recent.map((c) => [c.bead.id, c.bead.close_reason])).toEqual([["fe-1", "done"]]);
+    expect(a.sub.snapshot().closed.recent.map((c) => [c.bead.id, c.bead.metadata?.["close_reason"]])).toEqual([["fe-1", "done"]]);
   });
 
   test("a reopened bead leaves the list even when it is blocked and so on no Ready page", async () => {
@@ -570,15 +579,16 @@ describe("event watcher → targeted refetches", () => {
 
   test("a deleted or reopened bead leaves the seed too", async () => {
     const { host, gc, open } = setup();
+    gc.override = closedSeed(["gc-44", "gc-43", "gc-42"]);
     const a = await open();
     await host.advance(1000);
-    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).toContain("sc-73");
-    gc.emit({ type: "bead.deleted", subject: "sc-73", payload: beadPayload("sc-73", "closed") }, { type: "bead.updated", subject: "sc-72", payload: beadPayload("sc-72", "open") });
+    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).toContain("gc-44");
+    gc.emit({ type: "bead.deleted", subject: "gc-44", payload: beadPayload("gc-44", "closed") }, { type: "bead.updated", subject: "gc-43", payload: beadPayload("gc-43", "open") });
     await host.advance(1500);
     const seed = a.sub.snapshot().closed.seed.value?.items.map((b) => b.id) ?? [];
-    expect(seed).not.toContain("sc-73");
-    expect(seed).not.toContain("sc-72");
-    expect(seed).toContain("sc-71");
+    expect(seed).not.toContain("gc-44");
+    expect(seed).not.toContain("gc-43");
+    expect(seed).toContain("gc-42");
   });
 
   test("infrastructure closes are neither fetched nor listed, take no slot, and are counted", async () => {
@@ -589,7 +599,7 @@ describe("event watcher → targeted refetches", () => {
     gc.emit(...Array.from({ length: 25 }, (_, i) => ({ type: "bead.closed", subject: `s-${i}`, payload: beadPayload(`s-${i}`, "closed", { issue_type: i % 2 ? "session" : "molecule" }) })));
     gc.emit({ type: "bead.closed", subject: "fe-1", payload: beadPayload("fe-1", "closed") });
     await host.advance(1500);
-    expect(gc.count("", start) - 3).toBe(0); // only the event poll and the two column refetches
+    expect(gc.count("", start) - 4).toBe(0); // only the event poll, the ready read and the in-progress reads
     const closed = a.sub.snapshot().closed;
     expect(closed.recent.map((c) => c.bead.id)).toEqual(["fe-1"]);
     expect(closed.hidden).toBe(MAX_CLOSED_RECENT);
@@ -616,38 +626,36 @@ describe("event watcher → targeted refetches", () => {
     gc.emit(...Array.from({ length: 60 }, () => ({ type: "order.fired" })));
     await host.advance(1500);
     for (const p of ["/rigs", "/agents", "/sessions", "/pending"]) expect(gc.count(p, start)).toBe(1);
-    // ready + in progress + the closed seed once: a seeded bead may have been reopened in the gap
-    expect(gc.count("/work/ready", start)).toBe(3);
-    expect(gc.paths(start).filter((p) => p.includes("status=closed")).length).toBe(1);
+    // ready, in progress and the closed seed once (per scope): a seeded bead may have been reopened in the gap
+    expect(gc.count("/beads/ready", start)).toBe(1);
+    expect(gc.paths(start).filter((p) => p.includes("status=in_progress"))).toEqual(IN_PROGRESS);
+    expect(gc.paths(start).filter((p) => p.includes("status=closed"))).toEqual(SEED);
   });
 
   test("after a gap the seed is fetched again: a seeded bead reopened in the gap leaves Recently closed", async () => {
     const { host, gc, open } = setup();
-    const seed = fixtureBody("get-v0-city-by-city-name-work-ready", "closed-seed") as { items: { id: string }[] };
     let reopened = false;
-    gc.override = (req) => (req.query.get("status") === "closed" && reopened
-      ? { status: 200, body: { ...seed, items: seed.items.filter((b) => b.id !== "sc-73") } }
-      : undefined);
+    gc.override = (req) => (req.query.get("status") === "closed" ? { status: 200, body: workSeed(reopened ? ["gc-43"] : ["gc-44", "gc-43"]) } : undefined);
     const a = await open();
     await host.advance(1000);
-    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).toContain("sc-73");
+    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).toContain("gc-44");
     reopened = true;
-    gc.emit({ type: "bead.updated", subject: "sc-73" }, ...Array.from({ length: 60 }, () => ({ type: "order.fired" })));
+    gc.emit({ type: "bead.updated", subject: "gc-44" }, ...Array.from({ length: 60 }, () => ({ type: "order.fired" })));
     await host.advance(2000);
-    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).not.toContain("sc-73");
+    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).not.toContain("gc-44");
   });
 
   test("a fresh seed is gc's word: a bead dropped earlier but closed again in a gap is listed again", async () => {
     const { host, gc, open } = setup();
     const a = await open();
     await host.advance(1000);
-    gc.emit({ type: "bead.updated", subject: "sc-74", payload: beadPayload("sc-74", "open") });
+    gc.emit({ type: "bead.updated", subject: "gc-45", payload: beadPayload("gc-45", "open") });
     await host.advance(2000);
-    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).not.toContain("sc-74");
+    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).not.toContain("gc-45");
     // closed again, but the event is lost in a gap; the refetched seed lists it
     gc.emit(...Array.from({ length: 60 }, () => ({ type: "order.fired" })));
     await host.advance(2000);
-    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).toContain("sc-74");
+    expect(a.sub.snapshot().closed.seed.value?.items.map((b) => b.id)).toContain("gc-45");
   });
 
   test("gc coming back after a backoff fetches the seed again too", async () => {
@@ -659,7 +667,7 @@ describe("event watcher → targeted refetches", () => {
     gc.override = null;
     const start = gc.seen.length;
     await host.advance(40_000);
-    expect(gc.paths(start).filter((p) => p.includes("status=closed")).length).toBe(1);
+    expect(gc.paths(start).filter((p) => p.includes("status=closed"))).toEqual(SEED);
   });
 
   test("after a gap or gc coming back, listed closes are rechecked at most 10 per step; those gc now reports open or missing are dropped", async () => {
@@ -724,15 +732,15 @@ describe("event watcher → targeted refetches", () => {
     await open();
     await open();
     await host.advance(1000);
-    gc.emit({ type: "session.pending", subject: "sc-20" }, { type: "city.suspended" });
+    gc.emit({ type: "session.updated", subject: "sc-20" }, { type: "city.suspended" });
     await host.advance(1000);
     expect(batches.length).toBe(1);
     expect(batches[0]?.key).toEqual({ apiUrl: API, city: CITY });
-    expect(batches[0]?.events.map((e) => e.type)).toEqual(["session.pending", "city.suspended"]);
+    expect(batches[0]?.events.map((e) => e.type)).toEqual(["session.updated", "city.suspended"]);
     expect(batches[0]?.citiesChanged).toBe(true);
     expect(batches[0]?.resync).toBeNull();
     off();
-    gc.emit({ type: "session.pending", subject: "sc-6" });
+    gc.emit({ type: "session.updated", subject: "sc-6" });
     await host.advance(2000);
     expect(batches.length).toBe(1);
   });
@@ -744,11 +752,11 @@ describe("event watcher → targeted refetches", () => {
     });
     const a = await open();
     await host.advance(1000);
-    gc.emit({ type: "session.pending", subject: "sc-20" });
+    gc.emit({ type: "session.updated", subject: "sc-20" });
     await host.advance(1500);
     const s = a.sub.snapshot();
     expect(s.errors.map((e) => [e.source, e.error.kind])).toEqual([["listener", "listener-failed"], ["onError", "listener-failed"]]);
-    expect(gc.count("/pending")).toBe(2);
+    expect(gc.count("/sessions")).toBe(2);
   });
 
   test("a step that crashes is recorded and the next tick runs a fresh one", async () => {
@@ -800,8 +808,8 @@ describe("visibility", () => {
     let start = gc.seen.length;
     await host.advance(10_000);
     expect(gc.count("/session/sc-20/transcript", start)).toBe(5);
-    // followed from the last turn's id: only new turns come back
-    expect(gc.paths(start).filter((p) => p.includes("/transcript")).every((p) => p.endsWith("?after=4f0b2c1e-0000-4000-8000-000000000002"))).toBe(true);
+    // gc's turns carry no id at v1.5.2: every poll reads the whole tail
+    expect(gc.paths(start).filter((p) => p.includes("/transcript")).every((p) => p.endsWith("/transcript?tail=1"))).toBe(true);
     reg.setOnScreen(false);
     start = gc.seen.length;
     await host.advance(10_000);
@@ -814,26 +822,20 @@ describe("visibility", () => {
     expect(a.sub.snapshot().transcripts.has("sc-20")).toBe(false);
   });
 
-  test("new turns are appended; an invalidated cursor is read again from the tail at the next tick, with no error shown", async () => {
+  test("a poll replaces the kept turns with the newest read, with no error shown", async () => {
     const { host, gc, open } = setup();
     const a = await open();
     a.sub.watchPeek("sc-20");
     await host.advance(TICK_MS);
-    gc.override = (req) => req.path.endsWith("/transcript") && req.query.get("after") !== null
-      ? { status: 200, body: { id: "sc-20", template: "worker", provider: "claude", format: "conversation", turns: [{ id: "a3", role: "assistant", text: "done" }] } }
+    const before = a.sub.snapshot().transcripts.get("sc-20")?.value?.turns.length ?? 0;
+    expect(before).toBeGreaterThan(0);
+    gc.override = (req) => req.path.endsWith("/transcript")
+      ? { status: 200, body: { id: "sc-20", template: "worker", provider: "claude", format: "conversation", turns: [{ role: "user", text: "hi" }, { role: "assistant", text: "done" }, { role: "assistant", text: "more" }] } }
       : undefined;
     await host.advance(2000);
-    expect(a.sub.snapshot().transcripts.get("sc-20")?.value?.turns.map((t) => t.text)).toEqual(["fix the login test", "Looking at the test first.\n[Bash]", "done"]);
-    gc.override = (req) => req.path.endsWith("/transcript") && req.query.get("after") !== null
-      ? { status: 409, body: fixtureBody("get-v0-city-by-city-name-session-by-id-transcript", "cursor-invalidated") }
-      : undefined;
-    const start = gc.seen.length;
-    await host.advance(2000 + TICK_MS);
-    const reads = gc.paths(start).filter((p) => p.includes("/transcript"));
-    expect(reads).toEqual(["/v0/city/scratch/session/sc-20/transcript?after=a3", "/v0/city/scratch/session/sc-20/transcript?tail=1"]);
     const t = a.sub.snapshot().transcripts.get("sc-20");
     expect(t?.error).toBeNull();
-    expect(t?.value?.turns.map((x) => x.id)).toEqual(["4f0b2c1e-0000-4000-8000-000000000001", "4f0b2c1e-0000-4000-8000-000000000002"]);
+    expect(t?.value?.turns.map((x) => x.text)).toEqual(["hi", "done", "more"]);
   });
 
   test("a failed transcript read keeps the turns it had, with the error", async () => {
@@ -848,22 +850,22 @@ describe("visibility", () => {
     expect(t?.error).toMatchObject({ kind: "http", status: 404 });
   });
 
-  test("a transcript read that started for the previous pane is dropped after a reopen: the new pane reads from the tail", async () => {
+  test("a transcript read that started for the previous pane is dropped after a reopen: the new pane reads its own", async () => {
     const { host, gc, open } = setup();
     const a = await open();
     let release = a.sub.watchPeek("sc-20");
     await host.advance(TICK_MS);
-    gc.override = (req) => (req.path.endsWith("/transcript") && req.query.get("after") !== null ? { hold: true } : undefined);
+    gc.override = (req) => (req.path.endsWith("/transcript") ? { hold: true } : undefined);
     await host.advance(2000);
     expect(gc.heldCount()).toBe(1);
     release();
     release = a.sub.watchPeek("sc-20");
     gc.override = null;
     const start = gc.seen.length;
-    gc.release(200, { id: "sc-20", template: "worker", provider: "claude", format: "conversation", turns: [{ id: "a3", role: "assistant", text: "done" }] });
+    gc.release(200, { id: "sc-20", template: "worker", provider: "claude", format: "conversation", turns: [{ role: "assistant", text: "stale" }] });
     await host.advance(TICK_MS * 2);
     expect(gc.paths(start).filter((p) => p.includes("/transcript"))).toEqual(["/v0/city/scratch/session/sc-20/transcript?tail=1"]);
-    expect(a.sub.snapshot().transcripts.get("sc-20")?.value?.turns.map((t) => t.id)).toEqual(["4f0b2c1e-0000-4000-8000-000000000001", "4f0b2c1e-0000-4000-8000-000000000002"]);
+    expect(a.sub.snapshot().transcripts.get("sc-20")?.value?.turns.map((t) => t.text)).not.toContain("stale");
     release();
   });
 
@@ -1103,39 +1105,39 @@ describe("for actions (mutations come later; their plumbing is here)", () => {
     await open("b");
     await open("c"); // c's cursor poll (events priority) queues behind a and b
     expect(gc.paths()).toEqual(["/v0/city/a/events?limit=1", "/v0/city/b/events?limit=1"]);
-    let pinned: ReturnType<typeof pinSession> | null = null;
+    let woken: ReturnType<typeof wakeSession> | null = null;
     await host.run(a.owner, () => {
-      pinned = pinSession(a.sub.client(), "a", "sc-20");
+      woken = wakeSession(a.sub.client(), "a", "sc-20");
     });
     gc.release(200, { items: [], total: 0 }); // a's cursor: one slot frees
     await host.runTurns();
-    expect(gc.paths().at(-1)).toBe("/v0/city/a/session/sc-20/pin");
+    expect(gc.paths().at(-1)).toBe("/v0/city/a/session/sc-20/wake");
     expect(gc.seen.at(-1)?.init.headers["X-GC-Request"]).toStartWith("herdr-gascity/");
     gc.override = null;
     gc.release(200, { items: [], total: 0 }); // b's cursor
-    gc.release(200, fixtureBody("post-v0-city-by-city-name-session-by-id-pin", "ok"));
+    gc.release(200, fixtureBody("post-v0-city-by-city-name-session-by-id-wake", "ok"));
     await host.runTurns();
-    expect(pinned).not.toBeNull();
-    expect((await (pinned as unknown as ReturnType<typeof pinSession>)).ok).toBe(true);
+    expect(woken).not.toBeNull();
+    expect((await (woken as unknown as ReturnType<typeof wakeSession>)).ok).toBe(true);
   });
 
   test("a mutation whose outcome is unknown is never retried and does not count as gc answering", async () => {
     const { host, gc, open } = setup();
     const a = await open();
     await host.advance(1000);
-    gc.override = (req) => (req.path.endsWith("/pin") ? { reject: "error sending request: connection reset" } : undefined);
-    const call = pinSession(a.sub.client(), "scratch", "sc-20");
+    gc.override = (req) => (req.path.endsWith("/wake") ? { reject: "error sending request: connection reset" } : undefined);
+    const call = wakeSession(a.sub.client(), "scratch", "sc-20");
     await host.runTurns();
     const r = await call;
     expect(r).toMatchObject({ ok: false, error: { kind: "outcome-unknown", cause: "unreachable" } });
     gc.override = (req) =>
-      req.path.endsWith("/pin") ? { status: 200, body: fixtureBody("post-v0-city-by-city-name-session-by-id-pin", "ok"), finalUrl: "http://10.0.0.5:8372/x" } : undefined;
-    const again = pinSession(a.sub.client(), "scratch", "sc-20");
+      req.path.endsWith("/wake") ? { status: 200, body: fixtureBody("post-v0-city-by-city-name-session-by-id-wake", "ok"), finalUrl: "http://10.0.0.5:8372/x" } : undefined;
+    const again = wakeSession(a.sub.client(), "scratch", "sc-20");
     await host.runTurns();
     const redirected = await again;
     expect(redirected).toMatchObject({ ok: false, error: { kind: "outcome-unknown", cause: "redirected" } });
     await host.advance(120_000);
-    expect(gc.count("/pin")).toBe(2);
+    expect(gc.count("/wake")).toBe(2);
     expect(a.sub.snapshot().connection).toEqual({ kind: "connected" });
   });
 
@@ -1144,18 +1146,18 @@ describe("for actions (mutations come later; their plumbing is here)", () => {
     const a = await open();
     const b = await open();
     await host.advance(1000);
-    gc.override = (req) => (req.path.endsWith("/pin") ? { hold: true } : undefined);
-    let pinned: Promise<unknown> | null = null;
+    gc.override = (req) => (req.path.endsWith("/wake") ? { hold: true } : undefined);
+    let woken: Promise<unknown> | null = null;
     await host.run(a.owner, () => {
-      pinned = pinSession(a.sub.client(), "scratch", "sc-20");
+      woken = wakeSession(a.sub.client(), "scratch", "sc-20");
     });
     await close(a);
     gc.override = null;
-    gc.release(200, fixtureBody("post-v0-city-by-city-name-session-by-id-pin", "ok")); // owned by closed a: never settles
+    gc.release(200, fixtureBody("post-v0-city-by-city-name-session-by-id-wake", "ok")); // owned by closed a: never settles
     await host.advance(RECLAIM_AFTER_MS + TICK_MS);
     // cancelled with its copy, not a gc timeout: it may have been applied, and nothing backs off for it
-    expect(await (pinned as unknown as Promise<unknown>)).toMatchObject({ ok: false, error: { kind: "outcome-unknown", cause: "cancelled" } });
-    expect(gc.count("/pin")).toBe(1);
+    expect(await (woken as unknown as Promise<unknown>)).toMatchObject({ ok: false, error: { kind: "outcome-unknown", cause: "cancelled" } });
+    expect(gc.count("/wake")).toBe(1);
     expect(b.sub.snapshot().connection).toEqual({ kind: "connected" });
   });
 
@@ -1166,9 +1168,6 @@ describe("for actions (mutations come later; their plumbing is here)", () => {
     const start = gc.seen.length;
     a.sub.refresh(["sessions", "ready"]);
     await host.advance(TICK_MS);
-    expect(gc.paths(start).sort()).toEqual([
-      "/v0/city/scratch/sessions?limit=500",
-      `/v0/city/scratch/work/ready?${WORK}&limit=50`,
-    ]);
+    expect(gc.paths(start).sort()).toEqual([READY, "/v0/city/scratch/sessions?limit=500"]);
   });
 });

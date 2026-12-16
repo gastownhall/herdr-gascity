@@ -14,9 +14,10 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createGcClient, type HostFetch } from "../../src/gc/client.ts";
 import { unrecognizedIn } from "../../src/gc/decode.ts";
-import { outcomeFailure, type GcError } from "../../src/gc/errors.ts";
+import type { GcError } from "../../src/gc/errors.ts";
+import { failedOutcome, findRequestEvent, succeededDetail, type RequestOperation } from "../../src/gc/events.ts";
 import { OPERATIONS, type OperationId } from "../../src/gc/operations.gen.ts";
-import type { RequestOutcome } from "../../src/gc/types.gen.ts";
+import type { TypedEventStreamEnvelope } from "../../src/gc/types.gen.ts";
 import {
   PINNED_SPEC, PIN_FILE, ROOT, USED_SURFACE, operationsById, parsePin, readJson, refName, successResponse,
   type Spec, type UsedSurface,
@@ -94,13 +95,21 @@ async function play(op: OperationId, status: number, body: unknown) {
  */
 const SYNTHESIZED = ["get-v0-city-by-city-name-session-by-id-transcript/conversation", "respond-session/accepted"];
 
+/** The recorded request-outcome event pages: the event type each holds and the operation it reports. */
+const REQUEST_EVENTS: Record<string, { type: string; operation: RequestOperation }> = {
+  "request-result-session-create": { type: "request.result.session.create", operation: "session.create" },
+  "request-result-session-submit": { type: "request.result.session.submit", operation: "session.submit" },
+  "request-result-session-message": { type: "request.result.session.message", operation: "session.message" },
+  "request-failed": { type: "request.failed", operation: "session.create" },
+};
+
 /** What each recorded error fixture must decode to. */
 const EXPECTED_ERRORS: Record<string, (e: GcError) => void> = {
   "city-not-running": (e) => expect(e).toMatchObject({ kind: "city-not-running" }),
   "not-found": (e) => expect(e).toMatchObject({ kind: "http", status: 404, problem: { status: 404 } }),
   "csrf-missing": (e) => expect(e).toEqual({ kind: "csrf-rejected" }),
   "validation-failed": (e) => expect(e).toMatchObject({ kind: "http", status: 422, problem: { code: "validation-failed" } }),
-  "no-pending": (e) => expect(e).toMatchObject({ kind: "http", status: 501, problem: { code: "not-implemented" } }),
+  "no-pending": (e) => expect(e).toMatchObject({ kind: "http", status: 409, problem: { code: "session-conflict" } }),
   "cursor-invalidated": (e) => expect(e).toMatchObject({ kind: "http", status: 409, problem: { code: "transcript-cursor-invalidated" } }),
   "closed-session-conflict": (e) => expect(e).toMatchObject({ kind: "http", status: 409, problem: { code: "session-conflict" } }),
 };
@@ -133,15 +142,8 @@ describe("pin", () => {
     }
   });
 
-  test("gc declares Idempotency-Key on the session and create operations, and not on the others", () => {
-    const declaring = usedIds.filter((id) => OPERATIONS[id].idempotencyKey).sort();
-    expect(declaring).toEqual([
-      "create-bead", "create-session",
-      "post-v0-city-by-city-name-session-by-id-close", "post-v0-city-by-city-name-session-by-id-kill",
-      "post-v0-city-by-city-name-session-by-id-stop", "post-v0-city-by-city-name-session-by-id-suspend",
-      "post-v0-city-by-city-name-session-by-id-wake",
-      "respond-session", "send-session-message", "submit-session",
-    ]);
+  test("gc declares Idempotency-Key on bead create only", () => {
+    expect(usedIds.filter((id) => OPERATIONS[id].idempotencyKey)).toEqual(["create-bead"]);
   });
 });
 
@@ -181,10 +183,17 @@ describe("fixtures", () => {
           const value = r.value as { unreadable?: unknown[] };
           if (OPERATIONS[op].item) expect(value.unreadable).toEqual([]);
           expect(unrecognizedIn(r.value)).toEqual([]);
-          if (op === "get-request-outcome") {
-            const failure = outcomeFailure(r.value as RequestOutcome);
-            if (name === "session-create-failed") expect(failure).toMatchObject({ kind: "outcome-failed", operation: "session.create" });
-            else expect(failure).toBeNull();
+          const request = REQUEST_EVENTS[name];
+          if (op === "get-v0-city-by-city-name-events" && request !== undefined) {
+            const items = (r.value as { items: TypedEventStreamEnvelope[] }).items;
+            const id = (items[0]?.payload as { request_id: string }).request_id;
+            const found = findRequestEvent(items, 100, request.type, id, 0);
+            if (found.event === null) throw new Error(`no ${request.type} event for ${id} in the fixture`);
+            if (request.type === "request.failed") {
+              expect(failedOutcome(found.event)).toMatchObject({ ok: true, value: { kind: "outcome-failed", requestId: id, operation: "session.create" } });
+            } else {
+              expect(succeededDetail(request.operation, found.event)).not.toContain("could not be read");
+            }
           }
         } else {
           const expectation = EXPECTED_ERRORS[name];

@@ -4,8 +4,7 @@
 // that terminal's holder dies, so gc must never start a session's runtime
 // inside the tab: `gc session attach` on a session that is not running starts
 // it in the CLI process. So, as one action in the city's activity log:
-//   1. GET the session; if gc says it is not running, POST …/wake (with the
-//      action's Idempotency-Key) so the controller starts it from its own
+//   1. GET the session; if gc says it is not running, POST …/wake so the controller starts it from its own
 //      environment, then GET it at 0.5 s, 1 s, then every 2 s until gc says
 //      `running`, for at most WAKE_DEADLINE_MS. A refused wake, or a session
 //      still not running at the deadline, opens no tab;
@@ -217,7 +216,7 @@ export function openTerminal(binding: TerminalBinding, name: string, deps: OpenD
     },
   });
 
-  const send = async (c: GcClient, city: string, key: string): Promise<Result<Sent, GcError>> => {
+  const send = async (c: GcClient, city: string): Promise<Result<Sent, GcError>> => {
     const s = await ops.getSession(c, city, id);
     if (!s.ok) return s;
     switch (readiness(s.value)) {
@@ -231,9 +230,9 @@ export function openTerminal(binding: TerminalBinding, name: string, deps: OpenD
       case "not-running":
         break;
     }
-    const woke = await ops.wakeSession(c, city, id, key);
+    const woke = await ops.wakeSession(c, city, id);
     if (!woke.ok) {
-      // An unknown outcome may have woken it: the log says so and offers a same-key retry.
+      // An unknown outcome may have woken it: the log says so and offers a retry.
       if (woke.error.kind === "outcome-unknown") return woke;
       return err({ kind: "attach-not-started", sessionId: id, reason: "wake-refused", detail: errorText(woke.error) });
     }

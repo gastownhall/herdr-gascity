@@ -42,9 +42,7 @@
 // seeded bead may have been reopened, or a dropped one closed again, unseen.
 //
 // An open detail (watchPeek) polls the session's transcript (transcript.ts)
-// at the peek cadence while on screen, and also gets, on demand: the session's wake
-// reasons (gc probes the runtime for each session it lists with them, so they
-// are fetched when the detail opens and on refreshDetail only) and its pending
+// at the peek cadence while on screen, and also gets, on demand, its pending
 // prompt (when the detail opens and whenever the city's pending list changes
 // for that session). Active beads that the board does not carry are fetched
 // by id, at most BEAD_FETCHES_PER_STEP per step, and again on an event about
@@ -60,7 +58,8 @@
 // turn started it. That is not gc failing: it neither backs off nor holds the
 // domain; the data is simply still due.
 //
-// Board changes refetch both bounded columns (Ready and In progress), so a
+// The board's reads and the rules they apply are in workQueries.ts. Board
+// changes refetch both bounded columns (Ready and In progress), so a
 // bead that moved, changed or left is current in the column it is shown in;
 // there are no per-bead overlays to fall out of step with their column.
 //
@@ -84,7 +83,8 @@ import { ClosedList, type ClosedBead } from "./closedList.ts";
 import { ALL_DOMAINS, invalidationFor, type Domain } from "./invalidate.ts";
 import { DEBOUNCE_MS, intervalOf, plan, type TaskTimes } from "./scheduler.ts";
 import { freshness, type Freshness } from "./staleness.ts";
-import { PEEK_LINES, cursorInvalidated, mergeTranscript, peekTranscript, tooLarge, transcriptQuery, type Transcript } from "./transcript.ts";
+import { MAX_CLOSED_RECENT, closedSeed, inProgressWork, readyWork, scopesOf, type WorkList } from "./workQueries.ts";
+import { PEEK_LINES, peekTranscript, tooLarge, transcriptOf, type Transcript } from "./transcript.ts";
 
 export { PEEK_LINES };
 import { EVENT_PAGE_LIMIT, readEventPage, type Resync } from "./watcher.ts";
@@ -93,10 +93,6 @@ import { EVENT_PAGE_LIMIT, readEventPage, type Resync } from "./watcher.ts";
 export const SESSION_PAGE = 500;
 /** …up to this many rows; beyond, the list says it is truncated. */
 export const MAX_SESSION_ROWS = 2_000;
-/** Ready and in-progress columns download at most this many beads. */
-export const BOARD_LIMIT = 50;
-/** The closed list keeps the newest this many closes, and is seeded with this many. */
-export const MAX_CLOSED_RECENT = 20;
 /** Closed-bead refetches per step. */
 export const BEAD_FETCHES_PER_STEP = 10;
 /** Diagnostics ring size. */
@@ -128,7 +124,6 @@ export interface Slot<T> {
 export type RigList = Listed<T.ListBodyRigResponse, T.RigResponse>;
 export type AgentList = Listed<T.ListBodyAgentResponse, T.AgentResponse>;
 export type PendingList = Listed<T.ListBodyCityPendingEntry, T.CityPendingEntry>;
-export type WorkList = Listed<T.WorkReadyBody, T.ReadyBead>;
 
 /** Every session page, joined. */
 export interface SessionList {
@@ -176,9 +171,7 @@ export type SyncError =
   /** A copy's discovery made no progress (its host calls were taken with another copy) and was started again. */
   | { kind: "discovery-stalled"; idleMs: number }
   /** The probe document was over herdr's file limit and was cut down (probe.ts): what it lost. */
-  | { kind: "probe-truncated"; limitBytes: number; dropped: string[] }
-  /** Entries of the kept-awake pin records (keepAwake.ts) that could not be read; left as they are. */
-  | { kind: "pin-book-unreadable"; entries: number };
+  | { kind: "probe-truncated"; limitBytes: number; dropped: string[] };
 
 /** One diagnostics entry: when, where (a domain, "events", "bead:<id>", "listener", "step", …) and what. */
 export interface ErrorEntry {
@@ -187,17 +180,8 @@ export interface ErrorEntry {
   readonly error: SyncError;
 }
 
-/** What gc says woke (or keeps awake) a session; `listed` is false when gc's list for its template did not include it. */
-export interface WakeReasons {
-  readonly listed: boolean;
-  readonly reasons: readonly string[];
-  /** The session as the same read listed it (state, lifecycle reason, running), or null when not listed. */
-  readonly session: T.SessionResponse | null;
-}
-
-/** The on-demand parts of an open detail (the conversation is in `transcripts`). */
+/** The on-demand part of an open detail (the conversation is in `transcripts`). */
 export interface DetailState {
-  readonly wakeReasons: Slot<WakeReasons>;
   readonly pending: Slot<T.SessionPendingResponse>;
 }
 
@@ -217,7 +201,7 @@ export interface CitySnapshot {
   readonly closed: ClosedState;
   /** Watched sessions' conversations (transcript.ts), polled while on screen. */
   readonly transcripts: ReadonlyMap<string, Slot<Transcript>>;
-  /** Watched sessions' wake reasons and pending prompt. */
+  /** Watched sessions' pending prompt. */
   readonly details: ReadonlyMap<string, DetailState>;
   /** Active beads that are not on the board, fetched by id. */
   readonly beads: ReadonlyMap<string, Slot<T.Bead>>;
@@ -300,11 +284,8 @@ function onDemand<V>(): OnDemand<V> {
 interface Watch extends MutableSlot<Transcript> {
   refs: number;
   due: boolean;
-  /** gc no longer has the last turn's entry: the next read starts again from the tail. */
-  restart: boolean;
   /** The conversation was over herdr's body cap: gc's bounded peek is read instead, until the pane reopens. */
   bounded: boolean;
-  wake: OnDemand<WakeReasons>;
   /** `key` is the request id the city's pending list showed for the session when it was last fetched. */
   pending: OnDemand<T.SessionPendingResponse> & { key: string | null };
 }
@@ -426,13 +407,13 @@ export class CityStore implements EndpointListener {
     this.commit();
   }
 
-  /** Starts (or joins) watching a session's detail: transcript, wake reasons, pending prompt; returns the release. */
+  /** Starts (or joins) watching a session's detail: transcript, pending prompt; returns the release. */
   watchPeek(sessionId: string): () => void {
     const p = this.peeks.get(sessionId);
     if (p) p.refs++;
     else {
       this.peeks.set(sessionId, {
-        ...freshSlot<Transcript>(), refs: 1, due: true, restart: false, bounded: false, wake: onDemand(), pending: { ...onDemand(), key: this.pendingKey(sessionId) },
+        ...freshSlot<Transcript>(), refs: 1, due: true, bounded: false, pending: { ...onDemand(), key: this.pendingKey(sessionId) },
       });
       this.commit();
     }
@@ -467,27 +448,14 @@ export class CityStore implements EndpointListener {
     };
   }
 
-  /** Refetches a watched session's transcript, wake reasons and pending prompt at the next tick. */
+  /** Refetches a watched session's transcript and pending prompt at the next tick. */
   refreshDetail(sessionId: string): void {
     const w = this.peeks.get(sessionId);
     if (!w) return;
-    for (const part of [w, w.wake, w.pending]) {
+    for (const part of [w, w.pending]) {
       part.held = false;
       part.due = true;
     }
-    this.commit();
-  }
-
-  /**
-   * Rereads a watched session's wake reasons at the next tick, even while a
-   * read is in flight: keep-awake asks after its unpin lands, so the read it
-   * decides on was asked after that.
-   */
-  refreshWake(sessionId: string): void {
-    const w = this.peeks.get(sessionId);
-    if (!w) return;
-    w.wake.held = false;
-    w.wake.due = true;
     this.commit();
   }
 
@@ -564,9 +532,7 @@ export class CityStore implements EndpointListener {
     if (this.closedQueue.length > 0) return true;
     if (this.seed.due && !this.seed.held) return true;
     if ([...this.lookups.values()].some((b) => b.due && !b.held)) return true;
-    for (const [id, w] of this.peeks) {
-      if ((w.wake.due && !w.wake.held && this.templateOf(id) !== undefined) || (w.pending.due && !w.pending.held)) return true;
-    }
+    for (const w of this.peeks.values()) if (w.pending.due && !w.pending.held) return true;
     return this.onScreen && [...this.peeks.values()].some((q) => q.due && !q.held);
   }
 
@@ -635,13 +601,6 @@ export class CityStore implements EndpointListener {
     await this.fetchClosed(step);
     await this.fetchLookups(step);
     for (const [id, w] of [...this.peeks]) {
-      if (w.wake.due && !w.wake.held) {
-        if (this.templateOf(id) === undefined) this.unlisted(w);
-        else {
-          if (!this.gateOpen(step)) return;
-          await this.fetchWake(step, id);
-        }
-      }
       if (w.pending.due && !w.pending.held) {
         if (!this.gateOpen(step)) return;
         await this.fetchSessionPending(step, id);
@@ -694,11 +653,9 @@ export class CityStore implements EndpointListener {
       }
     }
     for (const w of this.peeks.values()) {
-      for (const part of [w.wake, w.pending]) {
-        if (part.held) {
-          part.held = false;
-          part.due = true;
-        }
+      if (w.pending.held) {
+        w.pending.held = false;
+        w.pending.due = true;
       }
     }
   }
@@ -794,16 +751,6 @@ export class CityStore implements EndpointListener {
     return { sessionIds };
   }
 
-  private workQuery(extra: { limit: number; status?: "in_progress" | "closed"; sort?: "newest" }) {
-    const q: { exclude_type: readonly string[]; limit: number; sort?: "newest"; status?: "in_progress" | "closed" } = {
-      exclude_type: ops.INFRASTRUCTURE_BEAD_TYPES,
-      limit: extra.limit,
-    };
-    if (extra.sort) q.sort = extra.sort;
-    if (extra.status) q.status = extra.status;
-    return q;
-  }
-
   private async load<D extends Domain>(step: Step, d: D, priority: FetchPriority): Promise<Result<DomainValue[D], GcError>> {
     const c = this.deps.endpoint.client(priority, step);
     const city = this.key.city;
@@ -815,9 +762,9 @@ export class CityStore implements EndpointListener {
       case "pending":
         return (await ops.listPending(c, city)) as Result<DomainValue[D], GcError>;
       case "ready":
-        return (await ops.listWork(c, city, this.workQuery({ limit: BOARD_LIMIT }))) as Result<DomainValue[D], GcError>;
+        return (await readyWork(c, city)) as Result<DomainValue[D], GcError>;
       case "inProgress":
-        return (await ops.listWork(c, city, this.workQuery({ limit: BOARD_LIMIT, status: "in_progress" }))) as Result<DomainValue[D], GcError>;
+        return (await inProgressWork(c, city, this.scopes())) as Result<DomainValue[D], GcError>;
       default:
         return (await this.loadSessions(step, priority)) as Result<DomainValue[D], GcError>;
     }
@@ -849,6 +796,11 @@ export class CityStore implements EndpointListener {
     return { ok: true, value: out };
   }
 
+  /** The city and its rigs, as the work lists are read (workQueries.ts): the rigs list is fetched before the work domains. */
+  private scopes(): string[] {
+    return scopesOf(this.key.city, (this.slots.rigs.value?.items ?? []).map((r) => r.name));
+  }
+
   private async fetchDomain(step: Step, d: Domain, priority: FetchPriority): Promise<void> {
     const startedAt = this.deps.clock.now();
     const r = await this.load(step, d, priority);
@@ -875,7 +827,7 @@ export class CityStore implements EndpointListener {
   }
 
   private async fetchSeed(step: Step): Promise<void> {
-    const r = await ops.listWork(this.deps.endpoint.client("snapshot", step), this.key.city, this.workQuery({ limit: MAX_CLOSED_RECENT, status: "closed", sort: "newest" }));
+    const r = await closedSeed(this.deps.endpoint.client("snapshot", step), this.key.city, this.scopes(), () => this.progress(step), () => this.current(step));
     if (!this.current(step)) return;
     this.progress(step);
     if (this.settle(r, "closed-seed") && r.ok) {
@@ -965,9 +917,7 @@ export class CityStore implements EndpointListener {
     const q = this.peeks.get(id);
     if (!q) return;
     if (q.bounded) return this.fetchBoundedPeek(step, id, q);
-    const query = q.restart ? { tail: "1" } : transcriptQuery(q.value);
-    const after = "after" in query ? query.after : null;
-    const r = await ops.getSessionTranscript(this.deps.endpoint.client("peek", step), this.key.city, id, query);
+    const r = await ops.getSessionTranscript(this.deps.endpoint.client("peek", step), this.key.city, id, { tail: "1" });
     if (!this.current(step)) return;
     this.progress(step);
     if (this.peeks.get(id) !== q) return; // released (or reopened) while in flight: not this pane's read
@@ -979,18 +929,10 @@ export class CityStore implements EndpointListener {
       this.commit();
       return;
     }
-    if (!r.ok && after !== null && cursorInvalidated(r.error)) {
-      // Not a failure: the log moved on (rotated, replaced). Read it again from the tail at the next tick.
-      q.restart = true;
-      q.due = true;
-      this.commit();
-      return;
-    }
     const ok = this.settle(r, `transcript:${id}`);
     q.due = false;
     if (ok && r.ok) {
-      q.value = mergeTranscript(q.restart ? null : q.value, q.restart ? null : after, r.value);
-      q.restart = false;
+      q.value = transcriptOf(r.value);
       q.fetchedAt = this.deps.clock.now();
       q.error = null;
     } else if (!r.ok) {
@@ -1028,48 +970,6 @@ export class CityStore implements EndpointListener {
       part.due = false;
       part.held = true;
     }
-  }
-
-  /** A session's template from the session list: wake reasons are asked per template, so until it is known there is nothing to ask. */
-  private templateOf(id: string): string | undefined {
-    return this.slots.sessions.value?.items.find((x) => x.id === id)?.template;
-  }
-
-  /**
-   * A watched session missing from the session list has no template to ask
-   * its wake reasons by: it reads as not listed, and is asked once a list
-   * carries it (it stays due).
-   */
-  private unlisted(w: Watch): void {
-    if (this.slots.sessions.value === null || w.wake.value !== null) return;
-    w.wake.value = { listed: false, reasons: [], session: null };
-    w.wake.fetchedAt = this.deps.clock.now();
-    w.wake.error = null;
-    this.commit();
-  }
-
-  private async fetchWake(step: Step, id: string): Promise<void> {
-    const template = this.templateOf(id);
-    const w = this.peeks.get(id);
-    if (template === undefined || !w) return;
-    // Cleared before the read, so a refresh asked while it is in flight reads again.
-    w.wake.due = false;
-    const asked = this.deps.clock.now();
-    const r = await ops.listSessions(this.deps.endpoint.client("peek", step), this.key.city, { limit: SESSION_PAGE, template, wake_reasons: true });
-    if (!this.current(step)) return;
-    this.progress(step);
-    const ok = this.settle(r, `wake-reasons:${id}`);
-    if (this.peeks.get(id) !== w) return; // released (or reopened) while in flight
-    if (ok && r.ok) {
-      const listed = r.value.items.find((x) => x.id === id);
-      w.wake.value = { listed: listed !== undefined, reasons: listed?.wake_reasons ?? [], session: listed ?? null };
-      // As of when it was asked: keep-awake compares it with when its own unpin landed.
-      w.wake.fetchedAt = asked;
-      w.wake.error = null;
-    } else if (!r.ok) {
-      this.failOnDemand(w.wake, r.error);
-    }
-    this.commit();
   }
 
   private async fetchSessionPending(step: Step, id: string): Promise<void> {
@@ -1174,7 +1074,7 @@ export class CityStore implements EndpointListener {
       inProgress: this.slotOf(this.slots.inProgress, dirty("inProgress")),
       closed: { seed: this.seedSlot(), recent: this.closed.recent(), incomplete: this.incomplete, hidden: this.closed.hidden() },
       transcripts: new Map([...this.peeks].map(([id, s]) => [id, this.slotOf(s, s.due)])),
-      details: new Map([...this.peeks].map(([id, w]) => [id, { wakeReasons: this.slotOf(w.wake, w.wake.due), pending: this.slotOf(w.pending, w.pending.due) }])),
+      details: new Map([...this.peeks].map(([id, w]) => [id, { pending: this.slotOf(w.pending, w.pending.due) }])),
       beads: new Map([...this.lookups].map(([id, b]) => [id, this.slotOf(b, b.due)])),
       errors: this.errors,
       fetchStarts: { ...this.fetchStarts },

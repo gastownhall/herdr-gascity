@@ -51,10 +51,10 @@ type Case = [name: string, spec: ActionSpec, method: string, path: string, body:
 const CASES: Case[] = [
   ["session new", session.sessionNew("frontend/builder", "fix-login"), "POST", "/v0/city/scratch/sessions",
     { kind: "agent", name: "frontend/builder", alias: "fix-login" }, fixture("create-session", "accepted"),
-    { kind: "accepted", requestId: "req-dcf538ab3205375e2178c0d1", afterSeq: "239" }],
+    { kind: "accepted", requestId: "req-0f9c36723504a41be8b081d4", operation: "session.create", afterSeq: 169 }],
   ["session new without alias", session.sessionNew("worker", null), "POST", "/v0/city/scratch/sessions",
     { kind: "agent", name: "worker" }, fixture("create-session", "accepted"),
-    { kind: "accepted", requestId: "req-dcf538ab3205375e2178c0d1", afterSeq: "239" }],
+    { kind: "accepted", requestId: "req-0f9c36723504a41be8b081d4", operation: "session.create", afterSeq: 169 }],
   ["wake", session.sessionWake("sc-20"), "POST", "/v0/city/scratch/session/sc-20/wake", undefined,
     fixture("post-v0-city-by-city-name-session-by-id-wake"), { kind: "done", detail: "gc: ok" }],
   ["suspend", session.sessionSuspend("sc-20"), "POST", "/v0/city/scratch/session/sc-20/suspend", undefined,
@@ -67,19 +67,15 @@ const CASES: Case[] = [
     fixture("post-v0-city-by-city-name-session-by-id-kill"), { kind: "done", detail: expect.stringMatching(/^gc: /) }],
   ["force kill", session.sessionKill("sc-20", true), "POST", "/v0/city/scratch/session/sc-20/kill?force=true", undefined,
     fixture("post-v0-city-by-city-name-session-by-id-kill"), { kind: "done", detail: expect.stringMatching(/^gc: /) }],
-  ["pin", session.sessionPin("sc-20"), "POST", "/v0/city/scratch/session/sc-20/pin", undefined,
-    fixture("post-v0-city-by-city-name-session-by-id-pin"), { kind: "done", detail: expect.stringMatching(/^gc: session /) }],
-  ["unpin", session.sessionUnpin("sc-20"), "POST", "/v0/city/scratch/session/sc-20/unpin", undefined,
-    fixture("post-v0-city-by-city-name-session-by-id-unpin"), { kind: "done", detail: expect.stringMatching(/^gc: session /) }],
   ["submit", session.sessionSubmit("sc-20", "close fe-12", "default"), "POST", "/v0/city/scratch/session/sc-20/submit",
     { message: "close fe-12", intent: "default" }, fixture("submit-session", "accepted"),
-    { kind: "accepted", requestId: expect.any(String), afterSeq: expect.any(String) }],
+    { kind: "accepted", requestId: expect.any(String), operation: "session.submit", afterSeq: expect.any(Number) }],
   ["interrupt and send", session.sessionSubmit("sc-20", "stop that", "interrupt_now"), "POST", "/v0/city/scratch/session/sc-20/submit",
     { message: "stop that", intent: "interrupt_now" }, fixture("submit-session", "accepted"),
-    { kind: "accepted", requestId: expect.any(String), afterSeq: expect.any(String) }],
+    { kind: "accepted", requestId: expect.any(String), operation: "session.submit", afterSeq: expect.any(Number) }],
   ["message", session.sessionMessage("sc-20", "when you can"), "POST", "/v0/city/scratch/session/sc-20/messages",
     { message: "when you can" }, fixture("send-session-message", "accepted"),
-    { kind: "accepted", requestId: expect.any(String), afterSeq: expect.any(String) }],
+    { kind: "accepted", requestId: expect.any(String), operation: "session.message", afterSeq: expect.any(Number) }],
   ["respond", session.sessionRespond("sc-20", "perm-1", "approve"), "POST", "/v0/city/scratch/session/sc-20/respond",
     { action: "approve", request_id: "perm-1" }, fixture("respond-session", "accepted"), { kind: "done", detail: "gc: accepted" }],
   ["city agent suspend", agentSuspend("worker"), "POST", "/v0/city/scratch/agent/worker/suspend", undefined,
@@ -92,15 +88,13 @@ const CASES: Case[] = [
     fixture("post-v0-city-by-city-name-rig-by-name-by-action", "resume"), { kind: "done", detail: "gc: ok" }],
   ["new bead", work.beadCreate({ title: "recorder bead mw8vmef1", description: "recorded for the herdr-gascity contract fixtures", priority: 2, labels: [] }, null),
     "POST", "/v0/city/scratch/beads", { title: "recorder bead mw8vmef1", description: "recorded for the herdr-gascity contract fixtures", priority: 2 },
-    fixture("create-bead"), { kind: "done", detail: "gc: created bead sc-74", created: "sc-74" }],
+    fixture("create-bead"), { kind: "done", detail: "gc: created bead gc-45", created: "gc-45" }],
   ["new bead, title only, with labels", work.beadCreate({ title: "t", description: "", priority: null, labels: ["ui", "p1"] }, null),
     "POST", "/v0/city/scratch/beads", { title: "t", labels: ["ui", "p1"] },
-    fixture("create-bead"), { kind: "done", detail: "gc: created bead sc-74", created: "sc-74" }],
+    fixture("create-bead"), { kind: "done", detail: "gc: created bead gc-45", created: "gc-45" }],
   ["sling", work.beadSling("sc-74", "worker"), "POST", "/v0/city/scratch/sling", { target: "worker", bead: "sc-74" },
-    fixture("post-v0-city-by-city-name-sling"), { kind: "done", detail: "gc: slung bead sc-74 to worker; convoy sc-75" }],
-  ["close bead with a reason", work.beadClose("sc-74", "recorded mw8vmef1"), "POST", "/v0/city/scratch/bead/sc-74/close", { reason: "recorded mw8vmef1" },
-    fixture("post-v0-city-by-city-name-bead-by-id-close"), { kind: "done", detail: "gc: closed" }],
-  ["close bead without a reason", work.beadClose("sc-74", "  "), "POST", "/v0/city/scratch/bead/sc-74/close", undefined,
+    fixture("post-v0-city-by-city-name-sling"), { kind: "done", detail: "gc: slung bead gc-45 to canary.canary-agent; convoy gc-46" }],
+  ["close bead", work.beadClose("sc-74"), "POST", "/v0/city/scratch/bead/sc-74/close", undefined,
     fixture("post-v0-city-by-city-name-bead-by-id-close"), { kind: "done", detail: "gc: closed" }],
   ["reopen bead", work.beadReopen("sc-74"), "POST", "/v0/city/scratch/bead/sc-74/reopen", undefined,
     fixture("post-v0-city-by-city-name-bead-by-id-reopen"), { kind: "done", detail: "gc: reopened" }],
@@ -124,13 +118,11 @@ describe("every action is one gc API call", () => {
   test("Idempotency-Key goes exactly on the operations gc declares it on", () => {
     const keyed = CASES.filter(([, s]) => s.idempotent).map(([, s]) => s.operationId);
     const unkeyed = CASES.filter(([, s]) => !s.idempotent).map(([, s]) => s.operationId);
-    expect(new Set(keyed)).toEqual(new Set([
+    expect(new Set(keyed)).toEqual(new Set(["create-bead"]));
+    expect(new Set(unkeyed)).toEqual(new Set([
       "create-session", "post-v0-city-by-city-name-session-by-id-wake", "post-v0-city-by-city-name-session-by-id-suspend",
       "post-v0-city-by-city-name-session-by-id-stop", "post-v0-city-by-city-name-session-by-id-close",
-      "post-v0-city-by-city-name-session-by-id-kill", "submit-session", "send-session-message", "respond-session", "create-bead",
-    ]));
-    expect(new Set(unkeyed)).toEqual(new Set([
-      "post-v0-city-by-city-name-session-by-id-pin", "post-v0-city-by-city-name-session-by-id-unpin",
+      "post-v0-city-by-city-name-session-by-id-kill", "submit-session", "send-session-message", "respond-session",
       "post-v0-city-by-city-name-agent-by-base-by-action", "post-v0-city-by-city-name-agent-by-dir-by-base-by-action",
       "post-v0-city-by-city-name-rig-by-name-by-action", "post-v0-city-by-city-name-sling",
       "post-v0-city-by-city-name-bead-by-id-close", "post-v0-city-by-city-name-bead-by-id-reopen",
@@ -138,7 +130,7 @@ describe("every action is one gc API call", () => {
   });
 
   test("a bead id or agent name is sent as gc listed it: path-escaped, never interpreted", async () => {
-    const { req } = await run(work.beadClose("rig/x 1", "r"), fixture("post-v0-city-by-city-name-bead-by-id-close"));
+    const { req } = await run(work.beadClose("rig/x 1"), fixture("post-v0-city-by-city-name-bead-by-id-close"));
     expect(req.path).toBe("/v0/city/scratch/bead/rig%2Fx%201/close");
     const sling = await run(work.beadSling("a;b", "frontend/builder"), fixture("post-v0-city-by-city-name-sling"));
     expect(sling.req.body).toEqual({ target: "frontend/builder", bead: "a;b" });
@@ -168,7 +160,7 @@ describe("every action is one gc API call", () => {
   test("gc's refusal is the action's error, verbatim", async () => {
     const body = fixtureBody("post-v0-city-by-city-name-session-by-id-wake", "closed-session-conflict");
     const { result } = await run(session.sessionWake("sc-20"), { status: 409, body });
-    expect(result).toEqual({ ok: false, error: { kind: "http", status: 409, problem: expect.objectContaining({ detail: "session sc-76 is closed" }) } });
+    expect(result).toEqual({ ok: false, error: { kind: "http", status: 409, problem: expect.objectContaining({ detail: "session gc-48 is closed" }) } });
   });
 });
 
@@ -176,10 +168,10 @@ describe("what each action is", () => {
   test("destructive actions ask first: close, kill, force kill, agent suspend, rig suspend", () => {
     const all = [
       session.sessionNew("w", null), session.sessionWake("s"), session.sessionSuspend("s"), session.sessionStop("s"),
-      session.sessionClose("s"), session.sessionKill("s", false), session.sessionKill("s", true), session.sessionPin("s"),
-      session.sessionUnpin("s"), session.sessionSubmit("s", "m", "default"), session.sessionMessage("s", "m"),
+      session.sessionClose("s"), session.sessionKill("s", false), session.sessionKill("s", true),
+      session.sessionSubmit("s", "m", "default"), session.sessionMessage("s", "m"),
       session.sessionRespond("s", "r", "approve"), agentSuspend("a"), agentResume("a"), rigSuspend("r"), rigResume("r"),
-      work.beadCreate({ title: "t", description: "", priority: null, labels: [] }, null), work.beadSling("b", "a"), work.beadClose("b", ""),
+      work.beadCreate({ title: "t", description: "", priority: null, labels: [] }, null), work.beadSling("b", "a"), work.beadClose("b"),
       work.beadReopen("b"),
     ];
     expect(all.filter((s) => s.confirm !== null).map((s) => s.kind)).toEqual([
@@ -196,7 +188,7 @@ describe("what each action is", () => {
     expect(rigSuspend("r").refresh).toEqual(["rigs", "agents", "sessions"]);
     expect(work.beadCreate({ title: "t", description: "", priority: null, labels: [] }, null).refresh).toEqual(["ready"]);
     expect(work.beadSling("b", "a").refresh).toEqual(["ready", "inProgress", "sessions"]);
-    expect(work.beadClose("b", "").refresh).toEqual(["ready", "inProgress"]);
+    expect(work.beadClose("b").refresh).toEqual(["ready", "inProgress"]);
     expect(work.beadReopen("b").refresh).toEqual(["ready", "inProgress"]);
   });
 
@@ -212,11 +204,10 @@ describe("what each action is", () => {
     );
   });
 
-  test("close asks first; its reason is kept for a retry; reopen does not ask", () => {
-    const c = work.beadClose("sc-74", "done here");
+  test("close asks first and promises no reason; reopen does not ask", () => {
+    const c = work.beadClose("sc-74");
     expect(c.confirm?.question).toBe("Close bead sc-74?");
-    expect(c.confirm?.detail).toBe('gc closes the bead with the reason "done here". Reopen brings it back.');
-    expect(work.beadClose("sc-74", "").confirm?.detail).toBe("gc closes the bead, with no reason. Reopen brings it back.");
+    expect(c.confirm?.detail).toBe("gc closes the bead. Reopen brings it back.");
     expect(work.beadReopen("sc-74").confirm).toBeNull();
   });
 

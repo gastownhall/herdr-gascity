@@ -11,8 +11,9 @@ export const BASE = "http://127.0.0.1:8372";
 function recordedBead(id: string): unknown {
   const recorded = fixtureBody("get-v0-city-by-city-name-bead-by-id", "ok") as { id: string };
   if (recorded.id === id) return recorded;
-  for (const name of ["ready", "in-progress", "closed-seed"]) {
-    const hit = (fixtureBody("get-v0-city-by-city-name-work-ready", name) as { items: { id: string }[] }).items.find((b) => b.id === id);
+  const lists: [string, string][] = [["get-v0-city-by-city-name-beads-ready", "ready"], ["get-v0-city-by-city-name-beads", "in-progress"], ["get-v0-city-by-city-name-beads", "closed-seed"]];
+  for (const [op, name] of lists) {
+    const hit = (fixtureBody(op, name) as { items: { id: string }[] }).items.find((b) => b.id === id);
     if (hit) return hit;
   }
   return { ...recorded, id };
@@ -30,7 +31,7 @@ export function gc(overrides: Record<string, FakeReply> = {}) {
     if (p === "/v0/cities") return { status: 200, body: fixtureBody("get-v0-cities", "ok") };
     if (p.endsWith("/events")) return { status: 200, body: { items: events, total: 1 } };
     if (p.endsWith("/sessions")) {
-      return { status: 200, body: fixtureBody("get-v0-city-by-city-name-sessions", u.searchParams.get("wake_reasons") === "true" ? "wake-reasons" : "ok") };
+      return { status: 200, body: fixtureBody("get-v0-city-by-city-name-sessions", "ok") };
     }
     if (/\/session\/[^/]+\/transcript$/.test(p)) {
       return { status: 200, body: { ...(fixtureBody("get-v0-city-by-city-name-session-by-id-transcript", "text") as object), turns: [{ role: "output", text: "\u001b[1mCANARY READY\u001b[0m\nsecond line" }] } };
@@ -44,9 +45,10 @@ export function gc(overrides: Record<string, FakeReply> = {}) {
     if (p.endsWith("/pending")) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-pending", "ok") };
     if (p.endsWith("/rigs")) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-rigs", "ok") };
     if (p.endsWith("/agents")) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-agents", "ok") };
-    if (p.endsWith("/work/ready")) {
+    if (p.endsWith("/beads/ready")) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-beads-ready", "ready") };
+    if (p.endsWith("/beads")) {
       const status = u.searchParams.get("status");
-      return { status: 200, body: fixtureBody("get-v0-city-by-city-name-work-ready", status === "closed" ? "closed-seed" : status === "in_progress" ? "in-progress" : "ready") };
+      return { status: 200, body: fixtureBody("get-v0-city-by-city-name-beads", status === "closed" ? "closed-seed" : "in-progress") };
     }
     return { status: 404, body: { title: "Not Found", status: 404, detail: `no route ${p}` } };
   };

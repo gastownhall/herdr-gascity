@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { agentsModel, type AgentsModel, type SessionRow } from "../../../src/vm/agents.ts";
-import { NOW, failed, agent, bead, list, ready, rig, session, sessions, slot, snapshot, EMPTY } from "./snap.ts";
+import { NOW, failed, agent, bead, list, rig, session, sessions, slot, snapshot, work, EMPTY } from "./snap.ts";
 
 const decodeError = (id: string) => ({ kind: "decode" as const, operationId: "get-v0-city-by-city-name-sessions", path: "items[1].state", issues: [`state: expected string (${id})`] });
 
@@ -19,15 +19,15 @@ describe("the join", () => {
     rigs: slot(list([rig("frontend", { agent_count: 2, running_count: 1 }), rig("docs", { suspended: true })])),
     agents: slot(list([
       agent("planner"),
-      agent("frontend/builder", { rig: "frontend", pool: "frontend/builder", pool_limits: { min: 0, max: -1 } }),
+      agent("frontend/builder", { rig: "frontend", pool: "frontend/builder", session: { name: "s-s-1", last_activity: "t", attached: false } as never }),
       agent("frontend/reviewer", { rig: "frontend", running: false, state: "stopped" }),
       agent("ops/watch", { rig: "ops" }),
     ])),
     sessions: slot(sessions([
-      session("s-1", "frontend/builder", { agent_name: "frontend/builder", program_status: { state: "working", since: "t", working_children: 0 } }),
-      session("s-2", "frontend/builder", { agent_name: "frontend/builder-2", alias: "builder two", program_status: { state: "idle", since: "t", working_children: 0 } }),
-      session("s-3", "planner", { agent_name: "planner", activity: "idle" }),
-      session("s-9", "gone/template", { agent_name: "gone/agent" }),
+      session("s-1", "frontend/builder", { session_name: "s-s-1" }),
+      session("s-2", "frontend/builder", { alias: "builder two", session_name: "s-s-2" }),
+      session("s-3", "planner", { activity: "idle" }),
+      session("s-9", "gone/template"),
     ])),
   };
 
@@ -47,15 +47,21 @@ describe("the join", () => {
     ]);
   });
 
-  test("sessions join their agent by agent_name, else by template; pool agents show their limits", () => {
+  test("sessions join the agent whose session carries their session_name, else the agent named like their template; pool agents show their pool", () => {
     const m = model(parts);
     const builder = m.groups[0]!.agents[0]!;
     expect(builder.name).toBe("frontend/builder");
-    expect(builder.pool).toBe("pool 0–unlimited");
+    expect(builder.pool).toBe("pool frontend/builder");
     expect(sessionIds(builder.sessions)).toEqual(["s-1", "s-2"]);
     expect(builder.sessions[1]!.label).toBe("builder two");
-    expect(builder.status.kind).toBe("working");
     expect(m.groups[3]!.agents.map((a) => [a.name, sessionIds(a.sessions)])).toEqual([["planner", ["s-3"]]]);
+  });
+
+  test("a session's status comes from its owning agent's state, else the transcript's activity", () => {
+    const m = model({ ...parts, agents: slot(list([agent("planner", { state: "working" }), agent("frontend/builder", { rig: "frontend", state: "idle" })])) });
+    const byId = new Map(m.groups.flatMap((g) => g.agents.flatMap((a) => a.sessions)).map((x) => [x.id, x.status]));
+    expect(byId.get("s-3")).toMatchObject({ kind: "working", source: "agent" });
+    expect(byId.get("s-1")).toMatchObject({ kind: "idle", source: "agent" });
   });
 
   test("a session that matches no agent is listed under Other sessions, never dropped", () => {
@@ -83,11 +89,8 @@ describe("the join", () => {
 describe("status, pending and active beads", () => {
   test("a pending interaction makes the session (and its agent) need you, and is counted", () => {
     const m = model({
-      agents: slot(list([agent("w")])),
-      sessions: slot(sessions([
-        session("s-1", "w", { program_status: { state: "working", since: "t", working_children: 0 } }),
-        session("s-2", "w", { program_status: { state: "blocked", kind: "permission", since: "t", working_children: 0 } }),
-      ])),
+      agents: slot(list([agent("w", { state: "working" })])),
+      sessions: slot(sessions([session("s-1", "w"), session("s-2", "w")])),
       pending: slot(list([{ session_id: "s-2", request_id: "r-1", kind: "permission" }, { session_id: "s-404", request_id: "r-2", kind: "question" }])),
     });
     const w = m.groups[0]!.agents[0]!;
@@ -106,7 +109,7 @@ describe("status, pending and active beads", () => {
         session("s-4", "w", { active_bead: "fe-4" }),
         session("s-5", "w"),
       ])),
-      ready: slot({ items: [ready("fe-1", "fix login")], unreadable: [] }),
+      ready: slot(work([bead("fe-1", "fix login")])),
       beads: new Map([
         ["fe-2", slot(bead("fe-2", "add tests"))],
         ["fe-3", EMPTY],
@@ -123,16 +126,13 @@ describe("status, pending and active beads", () => {
     ]);
   });
 
-  test("attached and transport are carried; unknown values are listed for the diagnostics once each", () => {
+  test("attached is carried; an agent state this version does not know is listed for the diagnostics once each", () => {
     const m = model({
-      agents: slot(list([agent("w")])),
-      sessions: slot(sessions([
-        session("s-1", "w", { attached: true, transport: "acp", program_status: { state: { kind: "unrecognized", raw: "thinking" }, since: "t", working_children: 0 } }),
-        session("s-2", "w", { program_status: { state: { kind: "unrecognized", raw: "thinking" }, since: "t", working_children: 0 } }),
-      ])),
+      agents: slot(list([agent("w", { state: "thinking" })])),
+      sessions: slot(sessions([session("s-1", "w", { attached: true }), session("s-2", "w")])),
     });
-    expect(m.groups[0]!.agents[0]!.sessions[0]).toMatchObject({ attached: true, transport: "acp" });
-    expect(m.drift).toEqual(["program_status.state thinking"]);
+    expect(m.groups[0]!.agents[0]!.sessions[0]).toMatchObject({ attached: true });
+    expect(m.drift).toEqual(["agent state thinking"]);
   });
 
   test("gc-supplied names and titles are cleaned", () => {

@@ -4,9 +4,8 @@
 import type { GcError } from "../../../src/gc/errors.ts";
 import type * as T from "../../../src/gc/types.gen.ts";
 import type { Transcript } from "../../../src/sync/transcript.ts";
-import type {
-  AgentList, CitySnapshot, DetailState, PendingList, RigList, SessionList, Slot, WorkList,
-} from "../../../src/sync/store.ts";
+import type { AgentList, CitySnapshot, DetailState, PendingList, RigList, SessionList, Slot } from "../../../src/sync/store.ts";
+import type { WorkList } from "../../../src/sync/workQueries.ts";
 
 export const NOW = 2_000_000;
 
@@ -43,12 +42,13 @@ export function session(id: string, template: string, extra: Partial<T.SessionRe
   };
 }
 
-export function ready(id: string, title: string, extra: Partial<T.ReadyBead> = {}): T.ReadyBead {
+export function bead(id: string, title: string, extra: Partial<T.Bead> = {}): T.Bead {
   return { id, title, status: "open", issue_type: "task", labels: [], created_at: "2026-11-09T00:00:00Z", ...extra };
 }
 
-export function bead(id: string, title: string, extra: Partial<T.Bead> = {}): T.Bead {
-  return { id, title, status: "open", issue_type: "task", labels: [], created_at: "2026-11-09T00:00:00Z", ...extra };
+/** A work column's beads, as the board reads them. */
+export function work(items: T.Bead[], extra: Partial<WorkList> = {}): WorkList {
+  return { items, unreadable: [], total: items.length, hidden: 0, more: false, ...extra } as WorkList;
 }
 
 export function list<I>(items: I[], extra: { total?: number; partial?: boolean; partial_errors?: string[]; unreadable?: { index: number; id: string | null; error: Extract<GcError, { kind: "decode" }> }[] } = {}) {
@@ -92,9 +92,9 @@ export function snapshot(parts: {
     agents: parts.agents ?? slot(list([])),
     sessions: parts.sessions ?? slot(sessions([])),
     pending: parts.pending ?? slot(list([])),
-    ready: parts.ready ?? slot({ items: [], unreadable: [] }),
-    inProgress: parts.inProgress ?? slot({ items: [], unreadable: [] }),
-    closed: { seed: parts.seed ?? slot({ items: [], unreadable: [] }), recent: parts.recent ?? [], incomplete: parts.incomplete ?? false, hidden: parts.hiddenClosed ?? 0 },
+    ready: parts.ready ?? slot(work([])),
+    inProgress: parts.inProgress ?? slot(work([])),
+    closed: { seed: parts.seed ?? slot(work([])), recent: parts.recent ?? [], incomplete: parts.incomplete ?? false, hidden: parts.hiddenClosed ?? 0 },
     transcripts: parts.transcripts ?? new Map(),
     details: parts.details ?? new Map(),
     beads: parts.beads ?? new Map(),

@@ -211,7 +211,7 @@ describe("ProbeWriter", () => {
     const w = new ProbeWriter(f.io);
     const big = (n: number) => fullBody({
       refresh_count: n,
-      detail: { session: "sc-1", status: "active", output: "o".repeat(PROBE_MAX_BYTES), wake_reasons: "", pending: { kind: "none" } },
+      detail: { session: "sc-1", status: "active", output: "o".repeat(PROBE_MAX_BYTES), pending: { kind: "none" } },
       sessions: [session(1)],
     });
     w.offer(A, big(1), 1000);
@@ -222,7 +222,7 @@ describe("ProbeWriter", () => {
     expect(utf8Bytes(text)).toBeLessThanOrEqual(PROBE_MAX_BYTES);
     const doc = JSON.parse(text);
     expect(doc.refresh_count).toBe(2);
-    expect(doc.detail).toEqual({ session: "sc-1", status: "active", output: null, wake_reasons: "", pending: null });
+    expect(doc.detail).toEqual({ session: "sc-1", status: "active", output: null, pending: null });
     expect(doc.truncated).toEqual(["detail.output", "detail.pending"]);
     expect(doc.sessions.length).toBe(1);
     expect(w.errors().map((e) => e.error)).toEqual([{ kind: "probe-truncated", limitBytes: PROBE_MAX_BYTES, dropped: ["detail.output", "detail.pending"] }]);

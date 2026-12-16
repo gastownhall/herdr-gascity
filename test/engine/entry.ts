@@ -6,9 +6,9 @@
 
 import { createGcClient, type HostFetch } from "../../src/gc/client.ts";
 import { unrecognizedIn } from "../../src/gc/decode.ts";
-import { outcomeFailure } from "../../src/gc/errors.ts";
+import { failedOutcome, findRequestEvent, succeededDetail } from "../../src/gc/events.ts";
 import { OPERATIONS, type OperationId } from "../../src/gc/operations.gen.ts";
-import type { RequestOutcome } from "../../src/gc/types.gen.ts";
+import type { TypedEventStreamEnvelope } from "../../src/gc/types.gen.ts";
 import { jitlessEnabled } from "../../src/gc/zod.ts";
 import { decodeTerminals } from "../../src/host.schemas.ts";
 import { sessionRespond, sessionStop, sessionSubmit, sessionWake } from "../../src/actions/session.ts";
@@ -57,7 +57,18 @@ async function one(f: ProbeFixture): Promise<ProbeResult> {
   for (const p of meta.pathParams) path[p] = p === "action" ? "suspend" : "x";
   const r = await made.value.call(op, { path, query: {}, body: meta.body ? {} : undefined, idempotencyKey: "k" } as never);
   if (!r.ok) return { fixture: `${f.op}/${f.name}`, ok: false, summary: r.error };
-  const outcome = op === "get-request-outcome" ? outcomeFailure(r.value as RequestOutcome) : null;
+  // A recorded request-outcome page: what the ledger would read from it.
+  const type = /^request-(result-session-(?:create|submit|message)|failed)$/.exec(f.name)?.[1];
+  let outcome: unknown = null;
+  if (op === "get-v0-city-by-city-name-events" && type !== undefined) {
+    const items = (r.value as { items: TypedEventStreamEnvelope[] }).items;
+    const id = (items[0]?.payload as { request_id: string }).request_id;
+    const eventType = type === "failed" ? "request.failed" : `request.${type.replace("result-session-", "result.session.")}`;
+    const found = findRequestEvent(items, 100, eventType, id, 0);
+    if (found.event === null) outcome = "not found";
+    else if (type === "failed") outcome = failedOutcome(found.event);
+    else outcome = succeededDetail(`session.${type.slice("result-session-".length)}` as "session.create", found.event);
+  }
   return { fixture: `${f.op}/${f.name}`, ok: true, summary: { value: r.value, unrecognized: unrecognizedIn(r.value), outcome } };
 }
 
@@ -122,12 +133,12 @@ async function syncScenario(fixtures: ProbeFixture[]): Promise<unknown> {
       } else if (path.endsWith("/stop")) {
         // The first stop gets a server error that may have landed; the retry is answered.
         status = stops++ === 0 ? 503 : 200;
-        reply = status === 503 ? { title: "Service Unavailable", status: 503, detail: "write_unconfirmed: not confirmed" } : { status: "ok", id: "sc-20" };
+        reply = status === 503 ? { title: "Service Unavailable", status: 503, detail: "write_unconfirmed: not confirmed" } : { status: "ok", id: "gc-38" };
       } else {
         status = 202;
         reply = body("submit-session", "accepted");
       }
-    } else if (path.includes("/request/")) reply = body("get-request-outcome", "session-submit");
+    } else if (path.includes("/events?") && path.includes("type=request.result.session.submit")) reply = body("get-v0-city-by-city-name-events", "request-result-session-submit");
     else if (path.includes("/events")) {
       const limit = Number(/limit=(\d+)/.exec(path)?.[1] ?? "50");
       const items = [...events].reverse().slice(0, limit).map((e) => ({ ...e, ts: "t", actor: "a", payload: e.payload ?? {} }));
@@ -135,12 +146,14 @@ async function syncScenario(fixtures: ProbeFixture[]): Promise<unknown> {
     } else if (path.includes("/sessions")) reply = body("get-v0-city-by-city-name-sessions", "ok");
     else if (path.includes("/rigs")) reply = body("get-v0-city-by-city-name-rigs", "ok");
     else if (path.includes("/agents")) reply = body("get-v0-city-by-city-name-agents", "ok");
-    else if (path.includes("/work/ready")) {
-      const page = body("get-v0-city-by-city-name-work-ready", path.includes("closed") ? "closed-seed" : "ready") as { items: { id: string }[] };
-      reply = path.includes("closed") ? page : { items: page.items.filter((x) => !closedIds().has(x.id)) };
+    else if (path.includes("/beads/ready")) {
+      const page = body("get-v0-city-by-city-name-beads-ready", "ready") as { items: { id: string }[] };
+      reply = { ...page, items: page.items.filter((x) => !closedIds().has(x.id)) };
+    } else if (path.includes("/beads?")) {
+      reply = body("get-v0-city-by-city-name-beads", path.includes("status=closed") ? "closed-seed" : "in-progress");
     } else if (path.includes("/bead/")) {
       const id = path.split("/").at(-1) ?? "";
-      const closed = closedIds().has(id) ? { status: "closed", close_reason: "closed\u0007 in the scenario" } : {};
+      const closed = closedIds().has(id) ? { status: "closed", metadata: { close_reason: "closed\u0007 in the scenario" } } : {};
       reply = { ...(body("get-v0-city-by-city-name-bead-by-id", "ok") as object), id, ...closed };
     }
     const text = JSON.stringify(reply);
@@ -158,13 +171,13 @@ async function syncScenario(fixtures: ProbeFixture[]): Promise<unknown> {
   a.value.tick();
   await advance(0);
   const initial = paths.length;
-  events.push({ seq: 2, type: "bead.closed", subject: "sc-74" }, { seq: 3, type: "session.woke", subject: "sc-20" });
+  events.push({ seq: 2, type: "bead.closed", subject: "gc-45" }, { seq: 3, type: "session.woke", subject: "gc-38" });
   await advance(2500);
   ticking.delete(a.value);
   a.value.unsubscribe();
   // a close carrying its bead, then its reopen; an infrastructure close
   events.push(
-    { seq: 4, type: "bead.updated", subject: "fe-1" },
+    { seq: 4, type: "bead.updated", subject: "gc-24" },
     { seq: 5, type: "bead.closed", subject: "fe-9", payload: carried("fe-9", "closed") },
     { seq: 6, type: "bead.closed", subject: "s-1", payload: carried("s-1", "closed", "session") },
     { seq: 7, type: "bead.updated", subject: "fe-9", payload: carried("fe-9", "blocked") },
@@ -174,34 +187,34 @@ async function syncScenario(fixtures: ProbeFixture[]): Promise<unknown> {
   await advance(20_000);
   const outage = b.value.snapshot().connection;
   down = false;
-  const releaseBead = b.value.watchBead("sc-74");
+  const releaseBead = b.value.watchBead("gc-45");
   await advance(40_000);
   // Actions: a 202 followed to its outcome; an answer to a prompt; a server
   // error (unknown) retried with the same key once the state was refetched;
   // then one left in flight when its copy goes.
-  b.value.act(sessionSubmit("sc-20", "close fe-1", "default"));
+  b.value.act(sessionSubmit("gc-38", "close gc-24", "default"));
   await advance(3000);
-  b.value.act(sessionRespond("sc-20", "perm-1", "approve"));
-  const stop = b.value.act(sessionStop("sc-20"));
+  b.value.act(sessionRespond("gc-38", "perm-1", "approve"));
+  const stop = b.value.act(sessionStop("gc-38"));
   await advance(6000);
   const retried = b.value.retryAction(stop);
   await advance(500);
-  b.value.act(beadCreate({ title: "recorder bead mw8vmef1", description: "", priority: 2, labels: [] }, "worker"));
+  b.value.act(beadCreate({ title: "recorder bead mw8vmef1", description: "", priority: 2, labels: [] }, "core.control-dispatcher"));
   await advance(500);
   hangPosts = true;
   const c = registry.subscribe({ apiUrl: "http://127.0.0.1:8372", city: "scratch" });
   if (!c.ok) return { error: "subscribe" };
-  c.value.act(sessionWake("sc-20"));
+  c.value.act(sessionWake("gc-38"));
   await advance(250);
   c.value.unsubscribe();
   const actions = b.value.activity().entries.map((e) => ({ kind: e.spec.kind, state: e.state.kind, attempt: e.attempt }));
   const retryOk = retried.ok;
   const activity = activityModel(b.value.activity(), b.value.snapshot(), now).rows.map((r) => [r.title, r.tone, r.detail]);
   const s = b.value.snapshot();
-  const agents = agentsModel({ snapshot: s, now, selected: "sc-20", collapsed: new Set() });
-  const detail = detailModel({ snapshot: s, now, selected: "sc-20" });
-  const board = boardModel({ snapshot: s, now, selected: "sc-74" });
-  const beadDetail = beadDetailModel({ snapshot: s, now, selected: "sc-74" });
+  const agents = agentsModel({ snapshot: s, now, selected: "gc-38", collapsed: new Set() });
+  const detail = detailModel({ snapshot: s, now, selected: "gc-38" });
+  const board = boardModel({ snapshot: s, now, selected: "gc-45" });
+  const beadDetail = beadDetailModel({ snapshot: s, now, selected: "gc-45" });
   releaseBead();
   b.value.unsubscribe();
   return {
@@ -228,7 +241,6 @@ async function syncScenario(fixtures: ProbeFixture[]): Promise<unknown> {
     actions,
     activity,
     retryOk,
-    sameKeyRetry: keys.length >= 4 && keys[2] === keys[3],
     workPosts,
     keyShapes: keys.map((k) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(k)),
   };
@@ -241,9 +253,9 @@ async function syncScenario(fixtures: ProbeFixture[]): Promise<unknown> {
  */
 function commandScenario(): unknown {
   const raws = [
-    "focus", "focus:scratch:sc-20", "probe:on", "session-new:scratch:canary-agent:canary-n1:nonce=n1", "bead-new:scratch:canary%20n1:worker:confirm",
-    "submit:scratch:sc-20:close%20fe-1%3A%20%E2%9C%93%20done", "close:scratch:sc-20:confirm", "kill-force:scratch:sc-20", "sling:scratch:fe-1:worker:confirm",
-    "bead-close:scratch:fe-1::confirm", "answer:scratch:sc-20:perm-1:approve",
+    "focus", "focus:scratch:gc-38", "probe:on", "session-new:scratch:canary-agent:canary-n1:nonce=n1", "bead-new:scratch:canary%20n1:core.control-dispatcher:confirm",
+    "submit:scratch:gc-38:close%20gc-24%3A%20%E2%9C%93%20done", "close:scratch:gc-38:confirm", "kill-force:scratch:gc-38", "sling:scratch:gc-24:core.control-dispatcher:confirm",
+    "bead-close:scratch:gc-24:confirm", "answer:scratch:gc-38:perm-1:approve",
   ];
   const roundTrip = raws.map((raw) => {
     const first = parseCommand(raw);
@@ -252,22 +264,22 @@ function commandScenario(): unknown {
     const again = parseCommand(written);
     return { raw, command: first.value.command, nonce: first.value.nonce, written, same: again.ok && JSON.stringify(again.value) === JSON.stringify(first.value) };
   });
-  const refused = ["explode", "wake:sc-20", "wake:scratch:%zz", "close:scratch:sc-20:yes", "probe:maybe", "wake:scratch:\u001b[1mx"].map((raw) => {
+  const refused = ["explode", "wake:gc-38", "wake:scratch:%zz", "close:scratch:gc-38:yes", "probe:maybe", "wake:scratch:\u001b[1mx"].map((raw) => {
     const r = parseCommand(raw);
     return r.ok ? { raw, accepted: r.value } : { raw, error: r.error };
   });
   const n = new NeedsYouNotifier("scratch");
   const entry = (s: string, r: string) => ({ session_id: s, request_id: r, kind: "permission" });
   const toasts = [
-    n.observe({ items: [entry("sc-20", "a")] }, null, 0),
-    n.observe({ items: [entry("sc-20", "a"), entry("sc-6", "b")] }, null, 1000),
-    n.observe({ items: [entry("sc-6", "b"), entry("sc-6", "c")] }, null, 2000),
-    n.observe({ items: [entry("sc-6", "c")] }, null, 31_000),
+    n.observe({ items: [entry("gc-38", "a")] }, null, 0),
+    n.observe({ items: [entry("gc-38", "a"), entry("gc-28", "b")] }, null, 1000),
+    n.observe({ items: [entry("gc-28", "b"), entry("gc-28", "c")] }, null, 2000),
+    n.observe({ items: [entry("gc-28", "c")] }, null, 31_000),
   ].map((batch) => batch.toasts.map((x) => `${x.session}/${x.requestId}`));
   const book = new CommandBook();
-  const claims = [book.claim("wake:scratch:sc-6", false, 0), book.claim("wake:scratch:sc-6", false, 1000), book.claim("wake:scratch:sc-6", false, 2500)];
-  const t1 = nextFocus(null, "scratch", "sc-6", 1000);
-  const t2 = nextFocus(t1, "scratch", "sc-20", 2000);
+  const claims = [book.claim("wake:scratch:gc-28", false, 0), book.claim("wake:scratch:gc-28", false, 1000), book.claim("wake:scratch:gc-28", false, 2500)];
+  const t1 = nextFocus(null, "scratch", "gc-28", 1000);
+  const t2 = nextFocus(t1, "scratch", "gc-38", 2000);
   return { roundTrip, refused, toasts, claims, focus: [focusToApply(t2, 0, 2500), focusToApply(t2, 2, 2500)] };
 }
 
@@ -288,7 +300,7 @@ async function terminalScenario(fixtures: ProbeFixture[]): Promise<unknown> {
     paths.push(`${init.method} ${path}`);
     let reply: unknown = { items: [], total: 0 };
     if (init.method === "POST" && path.endsWith("/wake")) reply = body("post-v0-city-by-city-name-session-by-id-wake", "ok");
-    else if (/\/session\/sc-20$/.test(path)) {
+    else if (/\/session\/gc-38$/.test(path)) {
       const up = ++gets >= 3;
       reply = { ...body("get-v0-city-by-city-name-session-by-id", "peek"), running: up, state: up ? "active" : "asleep" };
     } else if (path.includes("/sessions")) reply = body("get-v0-city-by-city-name-sessions", "ok");
@@ -302,7 +314,7 @@ async function terminalScenario(fixtures: ProbeFixture[]): Promise<unknown> {
       { id: "s1", machine: null, active: false, tabs: [{ id: "t1", active: false }] },
     ] as { id: string; machine: string | null; active: boolean; tabs: { id: string; active: boolean }[] }[],
     panes: [{ pane: "box/p9", tab: "box/t9", terminal: "box/t19" }] as unknown[],
-    terminals: [term("box/t19", attachArgv({ gcBin: "gc", cityPath: "/scratch/city", sessionId: "sc-20" }, false), false)] as unknown[],
+    terminals: [term("box/t19", attachArgv({ gcBin: "gc", cityPath: "/scratch/city", sessionId: "gc-38" }, false), false)] as unknown[],
   };
   const opened: unknown[] = [];
   const selected: string[] = [];
@@ -335,22 +347,22 @@ async function terminalScenario(fixtures: ProbeFixture[]): Promise<unknown> {
     now = target;
     await settle();
   };
-  const session = body("get-v0-city-by-city-name-session-by-id", "peek") as never;
+  const session = { ...(body("get-v0-city-by-city-name-session-by-id", "peek") as object), id: "gc-38" } as never;
   const binding = resolveBinding({ session, cityPath: "/scratch/city", gcBin: "gc", gcVersion: "v1.6.0" });
   if (!binding.ok) return { error: binding.error };
-  sub.value.act(openTerminal(binding.value, "worker/sc-20", { host, clock: { now: () => now } }));
+  sub.value.act(openTerminal(binding.value, "worker/gc-38", { host, clock: { now: () => now } }));
   await advance(12_000);
-  sub.value.act(openTerminal(binding.value, "worker/sc-20", { host, clock: { now: () => now } }));
+  sub.value.act(openTerminal(binding.value, "worker/gc-38", { host, clock: { now: () => now } }));
   await advance(500);
   const activity = activityModel(sub.value.activity(), sub.value.snapshot(), now).rows.map((r) => [r.title, r.tone, r.detail]);
   sub.value.unsubscribe();
   return {
-    paths: paths.filter((p) => p.includes("/session/sc-20")),
+    paths: paths.filter((p) => p.includes("/session/gc-38")),
     opened,
     selected,
     activity,
     guards: {
-      argv: [attachArgvIssue(attachArgv({ gcBin: "gc", cityPath: "/c", sessionId: "sc-20" }, true)), attachArgvIssue(["sh", "-c", "x"]) !== null],
+      argv: [attachArgvIssue(attachArgv({ gcBin: "gc", cityPath: "/c", sessionId: "gc-38" }, true)), attachArgvIssue(["sh", "-c", "x"]) !== null],
       noStart: ["1.6.0", "1.5.1", "dev"].map(supportsNoStart),
       url: [openUrlIssue("http://127.0.0.1:8372/"), openUrlIssue("/tmp/x.command") !== null],
       path: [probePathIssue("/h/data/gascity-probe/probe.json", "/h"), probePathIssue("/h/mods/x/main.js", "/h") !== null],

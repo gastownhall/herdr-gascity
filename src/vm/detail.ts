@@ -1,23 +1,20 @@
 // The detail pane of the selected session, pure over one snapshot: what gc
 // says about the session, its conversation (gc's transcript, polled while the
 // pane is open and on screen: sync/transcript.ts) as plain text, one block
-// per turn under its role (a session without a log is one terminal capture), its wake reasons (fetched when the pane opens
-// and on refresh: they cost gc a runtime probe), and its pending prompt with
-// the options gc lists, in gc's order: they are the answer buttons, nothing is
+// per turn under its role (a session without a log is one terminal capture),
+// and its pending prompt with the options gc lists, in gc's order: they are the answer buttons, nothing is
 // hard-coded. The raw ids and options the actions send are kept beside the
 // cleaned text the pane shows.
 
 import type * as T from "../gc/types.gen.ts";
 import { CADENCE } from "../sync/scheduler.ts";
 import { freshness } from "../sync/staleness.ts";
-import type { KeepAwakeState } from "../sync/keepAwake.ts";
 import type { CitySnapshot, Slot } from "../sync/store.ts";
 import { PEEK_LINES, type Transcript } from "../sync/transcript.ts";
 import { errorText } from "./errorText.ts";
 import { regionModel, type RegionModel } from "./region.ts";
 import { cleanLine, cleanText } from "./sanitize.ts";
-import { sessionStatus, type Status } from "./status.ts";
-import { attachRefusal } from "../terminal/binding.ts";
+import { ownerOf, sessionStatus, type Status } from "./status.ts";
 
 /** The pending prompt part of the pane. */
 export type PendingView =
@@ -39,7 +36,7 @@ export type PendingView =
 
 /** One turn of the conversation, cleaned; `role` is null for a terminal capture. */
 export interface TurnView {
-  /** gc's turn id, or its position when gc gives none. */
+  /** The turn's position. */
   key: string;
   role: string | null;
   time: string | null;
@@ -72,46 +69,21 @@ export type DetailModel =
     /** [label, value] pairs. */
     facts: [string, string][];
     output: OutputView;
-    wakeReasons: string;
-    /** What keep-awake did while this pane is open (keepAwakeText). */
-    keepAwake: string;
     pending: PendingView;
     /** gc says the session's provider can interrupt the running turn with new input. */
     canInterrupt: boolean;
-    /** Why Open terminal is not offered (the session's transport has no terminal), or null. */
-    noTerminal: string | null;
   };
 
 export interface DetailInput {
   snapshot: CitySnapshot;
   now: number;
   selected: string | null;
-  /** What keep-awake did for the selected session; null when it is not watched. */
-  keepAwake?: KeepAwakeState | null;
-}
-
-/** The pane's keep-awake line. */
-export function keepAwakeText(k: KeepAwakeState | null): string {
-  if (k === null) return "Keep awake: not watched";
-  switch (k.kind) {
-    case "checking":
-      return "Keep awake: reading gc's wake reasons";
-    case "pinning":
-      return "Keep awake: pinning";
-    case "pinned":
-      return "Keep awake: pinned by this pane until it closes";
-    case "not-pinned":
-      return `Keep awake: ${cleanLine(k.why)}`;
-    case "failed":
-      return `Keep awake: failed: ${errorText(k.error)}`;
-  }
 }
 
 function capabilities(c: T.SubmissionCapabilities): string {
   const names: string[] = [];
   if (c.supports_follow_up) names.push("follow-up");
   if (c.supports_interrupt_now) names.push("interrupt");
-  if (c.supports_steer) names.push("steer");
   return names.length > 0 ? names.join(", ") : "none";
 }
 
@@ -121,18 +93,11 @@ function facts(x: T.SessionResponse): [string, string][] {
     ["state", `${x.state}, ${x.running ? "running" : "not running"}`],
     ["provider", x.provider],
   ];
-  if (x.transport !== undefined) out.push(["transport", x.transport]);
   out.push(["attached", x.attached ? "yes" : "no"]);
   if (x.active_bead !== undefined && x.active_bead !== "") out.push(["active bead", x.active_bead]);
   if (x.last_active !== undefined) out.push(["last active", x.last_active]);
   if (x.submission_capabilities !== undefined) out.push(["input", capabilities(x.submission_capabilities)]);
   return out.map(([k, v]) => [k, cleanLine(v)]);
-}
-
-function wakeText(s: Slot<{ listed: boolean; reasons: readonly string[] }> | undefined): string {
-  if (!s || s.value === null) return s?.error ? `unavailable: ${errorText(s.error)}` : "loading";
-  if (!s.value.listed) return "gc did not list this session under its template";
-  return s.value.reasons.length > 0 ? s.value.reasons.map(cleanLine).join(", ") : "none";
 }
 
 function pendingView(s: Slot<T.SessionPendingResponse> | undefined): PendingView {
@@ -152,7 +117,7 @@ function pendingView(s: Slot<T.SessionPendingResponse> | undefined): PendingView
 
 function turnViews(t: Transcript): TurnView[] {
   return t.turns.map((x, i) => ({
-    key: x.id !== undefined && x.id !== "" ? cleanLine(x.id) : String(i),
+    key: String(i),
     role: t.format === "text" ? null : cleanLine(x.role),
     time: x.timestamp === undefined ? null : cleanLine(x.timestamp),
     lines: cleanText(x.text).split("\n"),
@@ -182,14 +147,11 @@ export function detailModel(input: DetailInput): DetailModel {
     kind: "session",
     id: cleanLine(x.id),
     ref: x.id,
-    title: cleanLine(`${x.agent_name ?? x.template} / ${label}`),
-    status: sessionStatus(x, p ? { kind: p.kind, requestId: p.request_id } : null),
+    title: cleanLine(`${x.template} / ${label}`),
+    status: sessionStatus(x, p ? { kind: p.kind, requestId: p.request_id } : null, ownerOf(s.agents.value?.items ?? [])(x)),
     facts: facts(x),
     output: outputView(s.transcripts.get(x.id), now),
-    wakeReasons: wakeText(detail?.wakeReasons),
-    keepAwake: keepAwakeText(input.keepAwake ?? null),
     pending: pendingView(detail?.pending),
     canInterrupt: x.submission_capabilities?.supports_interrupt_now === true,
-    noTerminal: attachRefusal(x.transport),
   };
 }

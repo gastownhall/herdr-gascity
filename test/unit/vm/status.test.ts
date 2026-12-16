@@ -1,38 +1,36 @@
 // The status chip's precedence: a pending prompt (needs you) > a lifecycle
-// state that is not "active" > program_status > transcript activity >
-// unknown. gc's contract: an absent program_status means unknown, never idle.
+// state that is not "active" > the state of the agent the session belongs to
+// > transcript activity > unknown. gc leaves `activity` out when it does not
+// know, so an absent one is unknown, never idle.
 
 import { describe, expect, test } from "bun:test";
-import type { AgentResponse, SessionProgramStatus } from "../../../src/gc/types.gen.ts";
-import { agentStatus, mostUrgent, sessionStatus, urgency, type StatusInput } from "../../../src/vm/status.ts";
-
-const program = (state: SessionProgramStatus["state"], extra: Partial<SessionProgramStatus> = {}): SessionProgramStatus =>
-  ({ state, since: "2026-11-09T00:00:00Z", working_children: 0, ...extra });
+import type { AgentResponse } from "../../../src/gc/types.gen.ts";
+import { agentStatus, mostUrgent, ownerOf, sessionStatus, urgency, type StatusInput } from "../../../src/vm/status.ts";
 
 const session = (extra: Partial<StatusInput> = {}): StatusInput => ({ state: "active", running: true, ...extra });
+const agent = (extra: Partial<AgentResponse> = {}): AgentResponse => ({ name: "a", state: "idle", suspended: false, running: true, available: true, ...extra });
 
 describe("sessionStatus", () => {
   test("pending wins over everything, with its kind", () => {
-    const s = sessionStatus(session({ state: "suspended", program_status: program("working") }), { kind: "permission", requestId: "r-1" });
+    const s = sessionStatus(session({ state: "suspended" }), { kind: "permission", requestId: "r-1" }, agent({ state: "working" }));
     expect(s).toMatchObject({ kind: "needs-you", label: "needs you (permission)", source: "pending" });
   });
 
-  test("every program_status.state is shown as itself, with kind, progress and app", () => {
-    expect(sessionStatus(session({ program_status: program("blocked", { kind: "question", progress: 40, app: "claude-code" }) }), null))
-      .toEqual({ kind: "blocked", label: "blocked (question)", source: "program", detail: "40% · claude-code", unrecognized: null });
-    for (const state of ["working", "idle", "done", "error"] as const) {
-      expect(sessionStatus(session({ program_status: program(state) }), null)).toMatchObject({ kind: state, label: state, source: "program", detail: null });
+  test("the owning agent's state is shown as itself; waiting is shown as waiting but ranks as idle", () => {
+    for (const state of ["working", "idle", "blocked", "error"] as const) {
+      expect(sessionStatus(session(), null, agent({ state }))).toEqual({ kind: state, label: state, source: "agent", detail: null, unrecognized: null });
     }
+    expect(sessionStatus(session(), null, agent({ state: "waiting" }))).toMatchObject({ kind: "idle", label: "waiting", source: "agent" });
   });
 
-  test("an unknown program_status.state is unknown (raw), and flagged for diagnostics", () => {
-    expect(sessionStatus(session({ program_status: program({ kind: "unrecognized", raw: "thinking" }) }), null))
-      .toEqual({ kind: "unknown", label: "unknown (thinking)", source: "program", detail: null, unrecognized: "program_status.state thinking" });
-    expect(sessionStatus(session({ program_status: program("blocked", { kind: { kind: "unrecognized", raw: "captcha" } }) }), null))
-      .toMatchObject({ kind: "blocked", label: "blocked (captcha)", unrecognized: "program_status.kind captcha" });
+  test("an agent state this version does not know is unknown (raw), and flagged for diagnostics", () => {
+    expect(sessionStatus(session(), null, agent({ state: "thinking" })))
+      .toEqual({ kind: "unknown", label: "unknown (thinking)", source: "agent", detail: null, unrecognized: "agent state thinking" });
   });
 
-  test("without program_status, the transcript's activity is used and marked as such", () => {
+  test("an owner that is not running does not speak for the session: the transcript's activity is used, marked as such", () => {
+    expect(sessionStatus(session({ activity: "in-turn" }), null, agent({ running: false, state: "stopped" })))
+      .toMatchObject({ kind: "working", label: "working (transcript)", source: "transcript" });
     expect(sessionStatus(session({ activity: "in-turn" }), null)).toMatchObject({ kind: "working", label: "working (transcript)", source: "transcript" });
     expect(sessionStatus(session({ activity: "idle" }), null)).toMatchObject({ kind: "idle", label: "idle (transcript)", source: "transcript" });
     expect(sessionStatus(session({ activity: "napping" }), null))
@@ -49,7 +47,7 @@ describe("sessionStatus", () => {
       ["creating", "starting"], ["closing", "closing"], ["archived", "archived"],
     ];
     for (const [state, label] of cases) {
-      expect(sessionStatus(session({ state, running: false, reason: "idle timeout", program_status: program("working") }), null))
+      expect(sessionStatus(session({ state, running: false, reason: "idle timeout" }), null, agent({ state: "working" })))
         .toEqual({ kind: "lifecycle", label, source: "lifecycle", detail: "idle timeout", unrecognized: null });
     }
     expect(sessionStatus(session({ state: "hibernating" }), null)).toMatchObject({ kind: "lifecycle", label: "hibernating", unrecognized: "state hibernating" });
@@ -61,9 +59,23 @@ describe("sessionStatus", () => {
   });
 });
 
-describe("agentStatus (an agent without sessions)", () => {
-  const agent = (extra: Partial<AgentResponse>): AgentResponse => ({ name: "a", state: "idle", suspended: false, running: true, available: true, ...extra });
+describe("ownerOf: the agent a session belongs to", () => {
+  const pool = agent({ name: "claude-gc-wisp-ab12", pool: "claude", session: { name: "s-gc-7", last_activity: "t", attached: false } as never });
+  const configured = agent({ name: "frontend/builder" });
+  const owner = ownerOf([pool, configured]);
 
+  test("a pool instance is found by its session's name, a configured agent by the session's template", () => {
+    expect(owner({ template: "claude", session_name: "s-gc-7" })).toBe(pool);
+    expect(owner({ template: "frontend/builder", session_name: "s-gc-9" })).toBe(configured);
+  });
+
+  test("the session name wins over the template; a session no agent claims has no owner", () => {
+    expect(owner({ template: "frontend/builder", session_name: "s-gc-7" })).toBe(pool);
+    expect(owner({ template: "nobody", session_name: "s-gc-1" })).toBeUndefined();
+  });
+});
+
+describe("agentStatus (an agent without sessions)", () => {
   test("suspended and not running are lifecycle states", () => {
     expect(agentStatus(agent({ suspended: true }))).toMatchObject({ kind: "lifecycle", label: "suspended" });
     expect(agentStatus(agent({ running: false, state: "stopped" }))).toMatchObject({ kind: "lifecycle", label: "stopped" });
@@ -71,25 +83,23 @@ describe("agentStatus (an agent without sessions)", () => {
     expect(agentStatus(agent({ running: false, state: "idle" }))).toMatchObject({ kind: "lifecycle", label: "not running" });
   });
 
-  test("a running agent reads like a session; unavailable reasons are kept", () => {
-    expect(agentStatus(agent({ program_status: program("working") }))).toMatchObject({ kind: "working" });
-    expect(agentStatus(agent({ activity: "idle" }))).toMatchObject({ kind: "idle", source: "transcript" });
-    expect(agentStatus(agent({}))).toMatchObject({ kind: "unknown" });
-    expect(agentStatus(agent({ available: false, unavailable_reason: "pool full" }))).toMatchObject({ kind: "unknown", detail: "unavailable: pool full" });
+  test("a running agent shows gc's state; unavailable reasons are kept", () => {
+    expect(agentStatus(agent({ state: "working" }))).toMatchObject({ kind: "working", source: "agent" });
+    expect(agentStatus(agent({ state: "idle" }))).toMatchObject({ kind: "idle" });
+    expect(agentStatus(agent({ available: false, unavailable_reason: "pool full" }))).toMatchObject({ kind: "idle", detail: "unavailable: pool full" });
   });
 });
 
 describe("roll-up", () => {
-  test("most urgent: needs you > blocked > error > working > done > idle > unknown > lifecycle", () => {
-    const order: string[] = ["needs-you", "blocked", "error", "working", "done", "idle", "unknown", "lifecycle"];
+  test("most urgent: needs you > blocked > error > working > idle > unknown > lifecycle", () => {
+    const order: string[] = ["needs-you", "blocked", "error", "working", "idle", "unknown", "lifecycle"];
     const all = [
       sessionStatus(session({ state: "asleep" }), null),
       sessionStatus(session(), null),
-      sessionStatus(session({ program_status: program("idle") }), null),
-      sessionStatus(session({ program_status: program("done") }), null),
-      sessionStatus(session({ program_status: program("working") }), null),
-      sessionStatus(session({ program_status: program("error") }), null),
-      sessionStatus(session({ program_status: program("blocked") }), null),
+      sessionStatus(session(), null, agent({ state: "idle" })),
+      sessionStatus(session(), null, agent({ state: "working" })),
+      sessionStatus(session(), null, agent({ state: "error" })),
+      sessionStatus(session(), null, agent({ state: "blocked" })),
       sessionStatus(session(), { kind: "question", requestId: "r" }),
     ];
     expect([...all].sort((a, b) => urgency(a) - urgency(b)).map((s): string => s.kind)).toEqual(order);

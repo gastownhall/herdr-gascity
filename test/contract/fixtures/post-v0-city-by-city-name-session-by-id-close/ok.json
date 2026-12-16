@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v0/city/scratch/session/rec-mw8vmef1/close",
+    "path": "/v0/city/scratch/session/gc-48/close",
     "query": ""
   },
   "status": 200,

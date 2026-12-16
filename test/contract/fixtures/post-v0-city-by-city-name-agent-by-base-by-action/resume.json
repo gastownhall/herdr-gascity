@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v0/city/scratch/agent/worker/resume",
+    "path": "/v0/city/scratch/agent/canary.canary-agent/resume",
     "query": ""
   },
   "status": 200,

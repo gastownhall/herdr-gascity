@@ -1,23 +1,25 @@
-// The work board's view-model: Ready and In progress from gc's bounded
-// /work/ready columns, Recently closed from the closes seen in events (by
+// The work board's view-model: Ready and In progress from the bead lists
+// (cut to work beads by sync/workQueries.ts), Recently closed from the closes seen in events (by
 // close time) above the one-time seed (by creation time), infrastructure
 // beads hidden, readable states, staleness and errors per column, and the
 // selected bead's detail. Every gc string is cleaned.
 
 import { describe, expect, test } from "bun:test";
 import { INFRASTRUCTURE_BEAD_TYPES } from "../../../src/gc/ops.ts";
-import { BOARD_LIMIT, MAX_CLOSED_RECENT } from "../../../src/sync/store.ts";
+import { BOARD_LIMIT, MAX_CLOSED_RECENT } from "../../../src/sync/workQueries.ts";
 import { beadDetailModel, beadState, boardModel, type BoardModel, type BeadCard } from "../../../src/vm/board.ts";
-import { EMPTY, NOW, bead, failed, ready, slot, snapshot } from "./snap.ts";
+import { EMPTY, NOW, bead, failed, slot, snapshot, work as workList } from "./snap.ts";
 
 function model(parts: Parameters<typeof snapshot>[0], selected: string | null = null): BoardModel {
   return boardModel({ snapshot: snapshot(parts), now: NOW, selected });
 }
 
 const ids = (cards: readonly BeadCard[]) => cards.map((c) => c.id);
-const work = (items: ReturnType<typeof ready>[], unreadable: { index: number; id: string | null; error: { kind: "decode"; operationId: string; path: string; issues: string[] } }[] = []) => ({ items, unreadable });
+const work = (items: ReturnType<typeof bead>[], unreadable: { index: number; id: string | null; error: { kind: "decode"; operationId: string; path: string; issues: string[] } }[] = [], more = false) =>
+  workList(items, { unreadable, more });
+const ready = bead;
 const closedBead = (id: string, title: string, extra: Parameters<typeof bead>[2] = {}) => bead(id, title, { status: "closed", ...extra });
-const decodeError = { kind: "decode" as const, operationId: "get-v0-city-by-city-name-work-ready", path: "items[1].title", issues: ["title: expected string"] };
+const decodeError = { kind: "decode" as const, operationId: "get-v0-city-by-city-name-beads-ready", path: "items[1].title", issues: ["title: expected string"] };
 
 describe("columns", () => {
   test("Ready and In progress keep gc's order and show priority, readable state, type, assignee and labels", () => {
@@ -36,10 +38,10 @@ describe("columns", () => {
     expect([m.ready.count, m.inProgress.count]).toEqual(["2", "1"]);
   });
 
-  test("a full page says N+ (gc's work list has no total)", () => {
+  test("a column that was cut says N+ (more work beads exist)", () => {
     const full = Array.from({ length: BOARD_LIMIT }, (_, i) => ready(`b-${i}`, `bead ${i}`));
-    expect(model({ ready: slot(work(full)) }).ready.count).toBe(`${BOARD_LIMIT}+`);
-    expect(model({ ready: slot(work(full.slice(1))) }).ready.count).toBe(`${BOARD_LIMIT - 1}`);
+    expect(model({ ready: slot(work(full, [], true)) }).ready.count).toBe(`${BOARD_LIMIT}+`);
+    expect(model({ ready: slot(work(full)) }).ready.count).toBe(`${BOARD_LIMIT}`);
   });
 
   test("empty columns say so once their data is in; before that they are loading", () => {
@@ -73,23 +75,21 @@ describe("readable states", () => {
 
 describe("infrastructure beads", () => {
   test("the board names the types it hides, from ops.ts", () => {
-    expect(model({}).filter).toBe(`hiding infrastructure beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")})`);
+    expect(model({}).filter).toBe(`hiding gc bookkeeping beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")}, order runs, workflow steps)`);
   });
 
-  test("they are hidden in every column, including closes seen in events (which gc does not filter), and counted", () => {
+  test("closes seen in events (which gc does not filter) are cut to work beads in the list, and counted with the columns' hidden beads", () => {
     const m = model({
-      ready: slot(work([ready("a", "A"), ready("s", "a session", { issue_type: "session" })])),
-      seed: slot(work([ready("m", "a molecule", { status: "closed", issue_type: "molecule" }), ready("c", "C", { status: "closed" })])),
-      recent: [
-        { seq: 9, bead: closedBead("sess", "session bead", { issue_type: "session" }) },
-        { seq: 8, bead: closedBead("g", "gate", { issue_type: "gate" }) },
-        { seq: 7, bead: closedBead("d", "D") },
-      ],
+      ready: slot(workList([ready("a", "A")], { hidden: 2 })),
+      inProgress: slot(workList([], { hidden: 1 })),
+      seed: slot(work([ready("c", "C", { status: "closed" })])),
+      recent: [{ seq: 7, bead: closedBead("d", "D") }],
+      hiddenClosed: 3,
     });
     expect(ids(m.ready.cards)).toEqual(["a"]);
     expect(ids(m.closed.recent)).toEqual(["d"]);
     expect(ids(m.closed.earlier)).toEqual(["c"]);
-    expect(m.hidden).toBe(4);
+    expect(m.hidden).toBe(6);
   });
 
   test("infrastructure closes the store counted (and never listed) add to the hidden count", () => {
@@ -101,8 +101,8 @@ describe("recently closed", () => {
   test("closes seen in events come first, newest close (event seq) first, with gc's close reason and assignee", () => {
     const m = model({
       recent: [
-        { seq: 3, bead: closedBead("old", "closed first", { close_reason: "done" }) },
-        { seq: 11, bead: closedBead("new", "closed last", { close_reason: "shipped", assignee: "w-1" }) },
+        { seq: 3, bead: closedBead("old", "closed first", { metadata: { close_reason: "done" } }) },
+        { seq: 11, bead: closedBead("new", "closed last", { metadata: { close_reason: "shipped" }, assignee: "w-1" }) },
       ],
     });
     expect(m.closed.recent.map((c) => [c.id, c.seq, c.closeReason, c.assignee])).toEqual([
@@ -114,7 +114,7 @@ describe("recently closed", () => {
   test("the seed follows under its own divider (by creation time), without beads already listed above", () => {
     const m = model({
       recent: [{ seq: 5, bead: closedBead("b", "B") }],
-      seed: slot(work([ready("b", "B", { status: "closed" }), ready("a", "A", { status: "closed", close_reason: "dup" })])),
+      seed: slot(work([ready("b", "B", { status: "closed" }), ready("a", "A", { status: "closed", metadata: { close_reason: "dup" } })])),
     });
     expect(ids(m.closed.recent)).toEqual(["b"]);
     expect(m.closed.earlier.map((c) => [c.id, c.closeReason])).toEqual([["a", "dup"]]);
@@ -182,11 +182,11 @@ describe("staleness and errors", () => {
 
   test("an entry gc sent that cannot be read is an 'unreadable bead' row, counted", () => {
     const m = model({
-      ready: slot({ items: [ready("a", "A")], unreadable: [{ index: 1, id: "fe-\u001b[31m9", error: decodeError }] }),
-      seed: slot({ items: [], unreadable: [{ index: 0, id: null, error: decodeError }] }),
+      ready: slot(work([ready("a", "A")], [{ index: 1, id: "fe-\u001b[31m9", error: decodeError }])),
+      seed: slot(work([], [{ index: 0, id: null, error: decodeError }])),
     });
-    expect(m.ready.unreadable).toEqual(["unreadable bead fe-9: unreadable answer to get-v0-city-by-city-name-work-ready at items[1].title: title: expected string"]);
-    expect(m.closed.unreadable).toEqual(["unreadable bead (entry 0): unreadable answer to get-v0-city-by-city-name-work-ready at items[1].title: title: expected string"]);
+    expect(m.ready.unreadable).toEqual(["unreadable bead fe-9: unreadable answer to get-v0-city-by-city-name-beads-ready at items[1].title: title: expected string"]);
+    expect(m.closed.unreadable).toEqual(["unreadable bead (entry 0): unreadable answer to get-v0-city-by-city-name-beads-ready at items[1].title: title: expected string"]);
     expect(m.unreadable.length).toBe(2);
   });
 });
@@ -195,7 +195,7 @@ describe("sanitising", () => {
   test("ids, titles, assignees, labels, types and close reasons are cleaned of escapes and control characters", () => {
     const m = model({
       ready: slot(work([ready("fe-\u001b]8;;http://x\u00071", "fix\u202e login\r\nnow", { assignee: "w\u0000-1", labels: ["u\u001b[1mi"], issue_type: "ta\u0007sk" })])),
-      recent: [{ seq: 1, bead: closedBead("c-1", "C", { close_reason: "done\u001b[2J\nreally" }) }],
+      recent: [{ seq: 1, bead: closedBead("c-1", "C", { metadata: { close_reason: "done\u001b[2J\nreally" } }) }],
     });
     expect(m.ready.cards[0]).toMatchObject({ id: "fe-1", title: "fix login now", assignee: "w-1", labels: ["ui"], type: "task" });
     expect(m.closed.recent[0]!.closeReason).toBe("done really");
@@ -205,7 +205,7 @@ describe("sanitising", () => {
 describe("bead detail", () => {
   const board = {
     ready: slot(work([ready("fe-14", "add tests", { priority: 1, labels: ["ui"], created_at: "2026-11-09T01:00:00Z" })])),
-    recent: [{ seq: 4, bead: closedBead("fe-2", "done thing", { close_reason: "shipped" }) }],
+    recent: [{ seq: 4, bead: closedBead("fe-2", "done thing", { metadata: { close_reason: "shipped" } }) }],
   };
 
   test("nothing selected: none", () => {
@@ -228,7 +228,7 @@ describe("bead detail", () => {
   });
 
   test("a closed bead shows its close reason; an empty description says so", () => {
-    const d = beadDetailModel({ snapshot: snapshot({ ...board, beads: new Map([["fe-2", slot(closedBead("fe-2", "done thing", { close_reason: "shipped" }))]]) }), now: NOW, selected: "fe-2" });
+    const d = beadDetailModel({ snapshot: snapshot({ ...board, beads: new Map([["fe-2", slot(closedBead("fe-2", "done thing", { metadata: { close_reason: "shipped" } }))]]) }), now: NOW, selected: "fe-2" });
     expect(d).toMatchObject({ kind: "bead", closeReason: "shipped", description: null, descriptionNote: "no description" });
   });
 

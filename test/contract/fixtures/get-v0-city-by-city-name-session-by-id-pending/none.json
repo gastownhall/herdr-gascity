@@ -1,11 +1,11 @@
 {
   "request": {
     "method": "GET",
-    "path": "/v0/city/scratch/session/sc-20/pending",
+    "path": "/v0/city/scratch/session/gc-13/pending",
     "query": ""
   },
   "status": 200,
   "body": {
-    "supported": false
+    "supported": true
   }
 }

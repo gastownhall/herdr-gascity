@@ -1,9 +1,9 @@
 // The agents panel's view-model, pure over one city snapshot:
 //   - grouping: rig (gc's rig list, in its order; then rigs only an agent
 //     names) → agent → sessions; the city's own agents under "city";
-//   - a session joins the agent named by its agent_name, else by its
-//     template; one that matches no agent is listed under "Other sessions",
-//     never dropped;
+//   - a session joins the agent that runs it (status.ts ownerOf: by session
+//     name, else by template); one that matches no agent is listed under
+//     "Other sessions", never dropped;
 //   - status chips (status.ts) with the city's pending list; an agent row
 //     rolls up its most urgent session, or shows its own state without one;
 //   - the active bead's title from the board (ready, in progress, recently
@@ -20,7 +20,7 @@ import { domainFreshness, type CitySnapshot, type Slot } from "../sync/store.ts"
 import { errorText } from "./errorText.ts";
 import { regionModel, type RegionModel } from "./region.ts";
 import { cleanLine } from "./sanitize.ts";
-import { agentStatus, mostUrgent, sessionStatus, type PendingMark, type Status } from "./status.ts";
+import { agentStatus, mostUrgent, ownerOf, sessionStatus, type PendingMark, type Status } from "./status.ts";
 
 /** The group of the city's own (rig-less) agents. */
 export const CITY_GROUP = "city";
@@ -39,7 +39,6 @@ export interface SessionRow {
   activeBead: ActiveBead | null;
   /** A terminal is attached (gc's `attached`), shown as an eye. */
   attached: boolean;
-  transport: string | null;
   selected: boolean;
 }
 
@@ -49,7 +48,7 @@ export interface AgentRow {
   ref: string;
   suspended: boolean;
   label: string;
-  /** "pool 0–4" for a pool agent. */
+  /** "pool claude" for a pool agent. */
   pool: string | null;
   /** The most urgent session's status, or the agent's own without sessions. */
   status: Status;
@@ -109,9 +108,7 @@ function nonEmpty(...values: (string | undefined)[]): string | null {
 }
 
 function poolText(a: T.AgentResponse): string | null {
-  if (a.pool === undefined || a.pool_limits === undefined) return null;
-  const { min, max } = a.pool_limits;
-  return `pool ${min}–${max < 0 ? "unlimited" : max}`;
+  return a.pool === undefined || a.pool === "" ? null : `pool ${cleanLine(a.pool)}`;
 }
 
 /** Every board title the snapshot carries, by bead id. */
@@ -158,8 +155,9 @@ export function agentsModel(input: AgentsInput): AgentsModel {
   const pending = new Map<string, PendingMark>();
   for (const p of s.pending.value?.items ?? []) pending.set(p.session_id, { kind: p.kind, requestId: p.request_id });
 
-  const row = (x: T.SessionResponse): SessionRow => {
-    const status = sessionStatus(x, pending.get(x.id) ?? null);
+  const ownerAgent = ownerOf(agents);
+  const row = (x: T.SessionResponse, owner: T.AgentResponse | undefined): SessionRow => {
+    const status = sessionStatus(x, pending.get(x.id) ?? null, owner);
     if (status.unrecognized !== null) drift.add(status.unrecognized);
     return {
       id: cleanLine(x.id),
@@ -167,23 +165,21 @@ export function agentsModel(input: AgentsInput): AgentsModel {
       status,
       activeBead: activeBead(x.active_bead, titles, s.beads),
       attached: x.attached,
-      transport: x.transport === undefined ? null : cleanLine(x.transport),
       selected: x.id === selected,
     };
   };
 
-  // Join sessions to agents: agent_name first, then template.
-  const byName = new Map(agents.map((a) => [a.name, a]));
+  // Join sessions to the agents that run them.
   const joined = new Map<string, SessionRow[]>();
   const other: SessionRow[] = [];
   for (const x of sessionList?.items ?? []) {
-    const owner = (x.agent_name !== undefined ? byName.get(x.agent_name) : undefined) ?? byName.get(x.template);
+    const owner = ownerAgent(x);
     if (!owner) {
-      other.push(row(x));
+      other.push(row(x, undefined));
       continue;
     }
     const rows = joined.get(owner.name) ?? [];
-    rows.push(row(x));
+    rows.push(row(x, owner));
     joined.set(owner.name, rows);
   }
 

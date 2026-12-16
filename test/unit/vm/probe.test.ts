@@ -10,7 +10,9 @@ import { beadDetailModel, boardModel } from "../../../src/vm/board.ts";
 import { detailModel } from "../../../src/vm/detail.ts";
 import { headerModel } from "../../../src/vm/header.ts";
 import { PROBE_SCHEMA, probeDocument } from "../../../src/vm/probe.ts";
-import { NOW, agent, bead, list, ready, session, sessions, slot, snapshot } from "./snap.ts";
+import { NOW, agent, bead, list, session, sessions, slot, snapshot, work } from "./snap.ts";
+
+const ready = bead;
 
 const ENDPOINT = { url: "http://127.0.0.1:8372", source: "default" as const, version: "1.4.0", gcBin: "gc", attempts: [] };
 
@@ -20,13 +22,13 @@ describe("probeDocument", () => {
     m = step(m, { type: "resolved", result: ok(ENDPOINT) });
     m = step(m, { type: "cities", result: ok({ items: [{ name: "scratch", path: "/c", running: true }], unreadable: [], total: 1 }) });
     const snap = snapshot({
-      agents: slot(list([agent("w")])),
-      sessions: slot(sessions([session("s-1", "w", { program_status: { state: "working", since: "t", working_children: 0 }, active_bead: "fe-1" }), session("s-9", "x")])),
-      ready: slot({ items: [ready("fe-1", "fix login", { priority: 1 }), ready("s-x", "a session bead", { issue_type: "session" })], unreadable: [] }),
-      seed: slot({ items: [ready("fe-0", "older", { status: "closed", close_reason: "dup\u0007" })], unreadable: [] }),
+      agents: slot(list([agent("w", { state: "working" })])),
+      sessions: slot(sessions([session("s-1", "w", { active_bead: "fe-1" }), session("s-9", "x")])),
+      ready: slot(work([ready("fe-1", "fix login", { priority: 1 })], { hidden: 1 })),
+      seed: slot(work([ready("fe-0", "older", { status: "closed", metadata: { close_reason: "dup\u0007" } })])),
       transcripts: new Map([["s-1", slot({ format: "text" as const, turns: [{ role: "output", text: "CANARY READY canary-1" }], olderHidden: false, bounded: false })]]),
-      recent: [{ seq: 7, bead: bead("fe-2", "done thing", { status: "closed", close_reason: "canary n1", assignee: "w" }) }],
-      beads: new Map([["fe-2", slot(bead("fe-2", "done thing", { status: "closed", close_reason: "canary n1", description: "the canary's bead" }))]]),
+      recent: [{ seq: 7, bead: bead("fe-2", "done thing", { status: "closed", metadata: { close_reason: "canary n1" }, assignee: "w" }) }],
+      beads: new Map([["fe-2", slot(bead("fe-2", "done thing", { status: "closed", metadata: { close_reason: "canary n1" }, description: "the canary's bead" }))]]),
     });
     const agents = agentsModel({ snapshot: snap, now: NOW, selected: "s-1", collapsed: new Set() });
     const header = headerModel(m, [], { connection: snap.connection, now: NOW, needsYou: agents.needsYou, age: agents.region.age });
@@ -61,11 +63,11 @@ describe("probeDocument", () => {
       needs_you: 0,
       data_age: "data 1 s old",
       sessions: [
-        { id: "s-1", label: "s-1", agent: "w", group: "city", status: "working", status_kind: "working", status_source: "program", attached: false, active_bead: "fe-1" },
+        { id: "s-1", label: "s-1", agent: "w", group: "city", status: "working", status_kind: "working", status_source: "agent", attached: false, active_bead: "fe-1" },
         { id: "s-9", label: "s-9", agent: null, group: null, status: "unknown", status_kind: "unknown", status_source: "none", attached: false, active_bead: null },
       ],
       board: {
-        filter: "hiding infrastructure beads (session, message, molecule, gate)",
+        filter: "hiding gc bookkeeping beads (session, message, molecule, gate, order runs, workflow steps)",
         hidden: 1,
         ready: { count: "1", cards: [{ id: "fe-1", title: "fix login", state: "open", priority: "P1", assignee: null }] },
         in_progress: { count: "0", cards: [] },
@@ -76,8 +78,8 @@ describe("probeDocument", () => {
         },
         errors: [],
       },
+      detail: { session: "s-1", status: "working", output: "CANARY READY canary-1", pending: { kind: "loading" } },
       bead_detail: { id: "fe-2", title: "done thing", state: "closed", close_reason: "canary n1", description: "the canary's bead" },
-      detail: { session: "s-1", status: "working", output: "CANARY READY canary-1", wake_reasons: "loading", pending: { kind: "loading" } },
       actions: [
         { id: 2, action: "session.submit", title: "Send · session s-1", state: "done", detail: "delivered", request_id: "req-9", attempt: 1 },
         { id: 1, action: "session.wake", title: "Wake · session s-1", state: "done", detail: "gc: ok", request_id: null, attempt: 1 },

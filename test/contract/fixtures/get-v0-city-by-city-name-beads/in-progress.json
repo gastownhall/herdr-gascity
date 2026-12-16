@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v0/city/scratch/beads",
+    "query": "status=in_progress&limit=200"
+  },
+  "status": 200,
+  "body": {
+    "items": [],
+    "total": 0
+  }
+}

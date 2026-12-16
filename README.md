@@ -9,7 +9,7 @@ shows the copy's city: its connection state, its rigs, agents and sessions
 with live status, pending prompts and active beads, a detail pane for one
 session, and the work board (ready, in progress, recently closed) with a
 detail pane for one bead. It acts on sessions, agents and rigs through gc's
-API (start, wake, suspend, stop the turn, close, kill, pin, send input,
+API (start, wake, suspend, stop the turn, close, kill, send input,
 answer a prompt, suspend and resume agents and rigs) and on work (create a
 bead and optionally sling it, sling, close and reopen a bead), and shows
 every action's outcome. Every action can also be driven by a command
@@ -172,8 +172,7 @@ its prototype (`openUrl` has no caller yet, so the bundle has no opener).
   wrong type is a `decode` error with the operation, JSON path and issues; an
   unknown enum value decodes to `{kind: "unrecognized", raw}`; gc's
   `["array","null"]` decodes `null` (and, when optional, absent) to `[]`,
-  except fields listed under `keepAbsent` such as `wake_reasons`, where absent
-  means "not asked for"; list elements decode one by one,
+  list elements decode one by one,
   so a bad element is reported as `unreadable` instead of failing the list.
 - **herdr's fetch.** Whole body, no response headers, a fixed 30 s timeout and
   an 8 MiB cap. Rejections become `unreachable`, `timeout` or `too-large`. An
@@ -183,7 +182,8 @@ its prototype (`openUrl` has no caller yet, so the bundle has no opener).
   error a person could simply retry. Nothing is retried;
   mutations carry `X-GC-Request: herdr-gascity/<version>`, and
   `Idempotency-Key` only where gc declares it. Loopback API URLs only.
-- **Re-pinning.**
+- **Re-pinning.** The mod follows one gc release (v1.5.2, commit in `api/PIN`); a release line's spec is
+  fetched with `scripts/fetch-gc-spec.sh <tag> <out>`.
   `git -C <gascity> show <commit>:internal/api/openapi.json > openapi-upstream.json`,
   `bun run pin:gc --spec openapi-upstream.json --commit <sha> --committed <iso date>`,
   `bun run gen:gc`, then re-record the fixtures against a throwaway city started
@@ -367,15 +367,15 @@ it unsubscribes and starts nothing; the other copies keep updating.
 
 - **Rows.** Rigs in gc's order (with gc's agent and running counts), then
   rigs that only an agent names, then the city's own agents. A session joins
-  the agent its `agent_name` names, else its `template`; one that matches no
+  the agent whose `session.name` is the session's `session_name`, else the agent named like its `template` (gc v1.5.2 has no `agent_name`); one that matches no
   agent is listed under "Other sessions", never dropped. Pool agents show
-  their limits. The session list follows `next_cursor` in pages of 500 up to
+  their pool name. The session list follows `next_cursor` in pages of 500 up to
   2 000 rows, and says "showing N of M" beyond that.
 - **Status chip** (`vm/status.ts`), most specific first: a pending
   interaction (needs you, with its kind) > a lifecycle state other than
-  active (suspended, asleep, …, with gc's reason) > `program_status` (state,
-  kind, progress, app) > the transcript's activity, marked "(transcript)" >
-  unknown. An absent `program_status` is unknown, never idle. An agent row
+  active (suspended, asleep, …, with gc's reason) > the owning agent's
+  `state` (working, idle, blocked, error; gc v1.5.2 has no `program_status`) > the transcript's activity,
+  marked "(transcript)" > unknown. An unreadable state is unknown, never idle. An agent row
   shows its most urgent session, or its own state without one. A value this
   version does not know is shown raw and listed in the diagnostics.
 - **Active bead.** Its title comes from the board's data, else from the bead
@@ -383,17 +383,15 @@ it unsubscribes and starts nothing; the other copies keep updating.
   event gap, when gc comes back and on "retry now", but not at every sweep,
   whose cost would grow with the city); it is never guessed.
 - **Detail pane.** Clicking a session opens it: gc's facts, its
-  conversation, the wake reasons (fetched when it opens and on "retry now",
-  because gc probes the runtime for each session), a keep-awake line, and
-  the pending prompt with gc's own options. The raw terminal stays in the
+  conversation, and the pending prompt with gc's own options. The raw terminal stays in the
   attach tab (Open terminal).
 - **Conversation** (`sync/transcript.ts`). Read from gc's per-session
   transcript, every 2 s while the pane is open and on screen, paused while
   hidden, at peek priority under the fetch budget. A session with a log
   (format `conversation`) is read once from its last compaction segment
-  (`tail=1`) and then followed with `after=<last turn id>`, so each poll
-  carries only new turns, each shown under its role and time; gc's 409
-  `transcript-cursor-invalidated` starts again from the tail. A session
+  (`tail=1`); gc's turns carry no id at v1.5.2, so every poll reads that
+  segment whole and replaces what was kept, each turn shown under its role
+  and time. A session
   without one (format `text`) is a capture of its terminal, read whole each
   time. At most 200 turns are kept; older ones are said to be hidden. A log
   with no compaction (Codex writes none) is read whole from the tail; past
@@ -403,31 +401,6 @@ it unsubscribes and starts nothing; the other copies keep updating.
   when it lands on a reopened one. The
   session's SSE stream is not used: herdr's `fetch` reads a whole body under
   a 30 s total timeout, and that stream never ends.
-- **Keep awake** (`sync/keepAwake.ts`). While a session's pane is open in
-  any copy, the mod pins it in gc so it is not put to sleep, and unpins it
-  when the last pane of it closes. It only ever unpins a pin it made: it
-  pins only a session the pane's wake-reasons read shows as listed, active,
-  running, without a lifecycle reason and without the `pin` reason, and
-  says why it did not otherwise. A person's own Pin or Unpin of the session
-  takes it over. The pins it made are kept in herdr's shared value
-  `gascity.pins` (written before the pin is sent), so a pin left by a crash,
-  or by a copy that closed with its pane open, is released at the next
-  start; a pane that opens while its session is still recorded (an unpin
-  that did not land, say while gc was unreachable) holds that pin as its
-  own. A pane that opens while the session's release is in flight (a gc
-  restart, or switching city and back, with the pane open) waits for it to
-  land and then decides on a wake-reasons read asked after it; a copy
-  places its open pane before a new store's first tick, so a store restart
-  keeps the recorded pin instead of releasing it. A `gascity.pins` value
-  that is not a list is never overwritten: it is reported, and the pane does
-  not pin. A failed wake-reasons read is decided again on the pane's
-  refresh. Its pins and unpins are actions of their own kinds in the
-  activity log ("Keep awake", "Release keep-awake"), so retrying one is not
-  a person's Pin, and refetch nothing; a pin that failed or was not sent is
-  forgotten without an unpin. gc's pin is one ownerless flag
-  that the session itself does not report, so a pin a person makes outside
-  this mod between the pane's read and its pin is taken for the mod's and
-  is released when the pane closes.
 - **Errors and staleness.** Each region says how old its data is; on a
   failure it keeps the last data, greyed, with the error above it. The header
   says connected, connecting, reconnecting in N s (with the cause), city
@@ -465,15 +438,24 @@ The work board sits beside the agents panel when the pane is at least
 1500 px wide, else under it (its columns stack too below 720 px), and reads
 the same shared store; it adds no polling of its own.
 
-- **Ready** and **In progress** are gc's `/work/ready` lists (open, and
-  `status=in_progress`), at most 50 each, in gc's own order (priority, then
-  creation). gc's work list has no total, so a full column says "50+". Each
+- **Scopes.** gc's plain `/beads` lists only the *city's own* store (at v1.5.2
+  nearly all order-run housekeeping, `gc-*` ids); a rig's beads (`gh-*`,
+  `re-*`, ...) appear only with `?rig=<name>`, and `rig=<city name>` returns
+  the city store alone. So In progress and the closed seed are read once per
+  scope: the city (`rig=<city name>`) and each rig from the rigs list (at most
+  12 scopes), merged by id and ordered by creation time, newest first. A scope
+  gc refuses becomes a banner on the column; the others still show.
+- **Ready** is gc's `/beads/ready` (one read: gc itself federates the city
+  store and each rig store; it takes no filter or limit), **In progress** is
+  `/beads?status=in_progress&limit=200&rig=<scope>` per scope; both are cut
+  client-side to their work beads (gc's bookkeeping beads are hidden and
+  counted) and to 50 each. A full column says "50+". Each
   card shows the id, priority, title, state in words ("in progress",
   "blocked" when gc says so), type, assignee, labels.
 - **Recently closed** lists the closes the store saw in `bead.closed` events,
   newest close first (the event's seq: gc has no close time), with gc's
-  `close_reason`. Below an "earlier (by creation time)" divider follows the
-  one-time seed (`status=closed&sort=newest&limit=20`). gc's bead events
+  close reason (`metadata.close_reason`). Below an "earlier (by creation time)" divider follows the
+  one-time seed (`/beads?status=closed&limit=100&rig=<scope>` per scope, newest created first, up to 3 pages by `next_cursor` per scope until 20 work beads are found; gc v1.5.2 has no close time or sort). gc's bead events
   carry the whole bead, so the list follows them: a close lists its bead
   (fetched by id only when the event's bead cannot be read, and listed only
   if gc says it is closed), and a later `bead.updated` or `bead.deleted`
@@ -483,11 +465,13 @@ the same shared store; it adds no polling of its own.
   close; one back in Ready or In progress is never listed as closed. At most
   20 in all; when closes came faster than they could be fetched the list
   says it may be incomplete.
-- **Infrastructure beads** (`session`, `message`, `molecule`, `gate`;
-  `INFRASTRUCTURE_BEAD_TYPES` in `src/gc/ops.ts`) are hidden. gc filters the
-  columns (`exclude_type`); the store keeps infrastructure closes out of the
-  closed list (no fetch, no slot) and counts them; the chip says what is
-  hidden and how many.
+- **Bookkeeping beads** are hidden, by the fields gc sets (never by title):
+  type `session`, `message`, `molecule` or `gate`; the `order-tracking` or
+  `order-run:*` label (order runs); `gc.step_ref` or `gc.kind` metadata
+  (workflow steps and scaffolding); `gc.synthetic` metadata (convoys).
+  `isInfrastructure` in `src/gc/ops.ts` is the rule. The store keeps such
+  closes out of the closed list (no fetch, no slot) and counts them; the chip
+  says what is hidden and how many.
 - **Bead detail.** Clicking a card opens its facts at once; the store then
   fetches the bead by id for its description (the columns carry none), and
   again on an event about it. Two copies showing the same bead fetch it once.
@@ -501,7 +485,7 @@ the same shared store; it adds no polling of its own.
 Every action is one gc API call; the mod never runs `hc`, `tmux` or `bd`
 and never ends or types into a terminal itself.
 
-- **Where.** The detail pane: Wake, Suspend, Stop turn, Pin, Unpin, Close…,
+- **Where.** The detail pane: Wake, Suspend, Stop turn, Close…,
   Kill… (with Force kill), a send box (Send, Interrupt and send when gc says
   the session supports it, Send as message), and one answer button per option
   gc lists for a pending prompt (gc's own words, sent back exactly as gc
@@ -511,8 +495,7 @@ and never ends or types into a terminal itself.
   agent… / Resume agent (rig-scoped agents use gc's own route). Each rig gc
   lists: Suspend rig… / Resume rig. The work board: + New bead (title,
   description, priority, labels, and optionally an agent to sling it to);
-  on the open bead, Sling… (one button per agent gc lists) and Close… (with
-  a reason), or Reopen for a closed bead. Actions marked `…` ask first:
+  on the open bead, Sling… (one button per agent gc lists) and Close…, or Reopen for a closed bead. Actions marked `…` ask first:
   close, kill, agent suspend, rig suspend, sling and bead close say what gc
   will do and send nothing until confirmed. Sling's question says that gc
   cannot deduplicate a sling, so a retry after an unknown outcome may route
@@ -530,15 +513,16 @@ and never ends or types into a terminal itself.
   and In progress (the recently-closed list follows gc's bead events); an
   open bead's detail is fetched again after an action on it.
 - **Headers.** Every mutation carries `X-GC-Request`. `Idempotency-Key` (a
-  fresh UUID per action) goes only on the operations gc declares it on:
-  session create, submit, messages, respond, wake, suspend, stop, close and
-  kill, and bead create. gc declares none on pin/unpin, agent/rig actions,
-  sling, and bead close/reopen.
+  fresh UUID per action) goes only on bead create: gc v1.5.2 declares it on no other
+  operation.
 - **Outcomes.** Each action shows in the activity log as pending, then done,
   failed, outcome unknown or not sent, with gc's answer or reason and its request id.
-  A 202 (session create, submit, messages) is followed through gc's request
-  outcome endpoint (`after_seq` = the 202's `event_cursor`) at 0.5 s, 1 s,
-  2 s, then every 2 s; with no outcome after 120 s it is unknown. Submit and
+  A 202 (session create, submit, messages) is followed through the city's event
+  feed: gc reports it as a `request.result.session.<op>` event, or `request.failed`,
+  carrying the request's id. The mod reads the newest 100 events of each type (never a blocking
+  read) at 0.5 s, 1 s, 2 s, then every 2 s, matching `payload.request_id` and
+  `seq` after the 202's `event_cursor`; with no outcome after 120 s, or when a full page holds
+  only newer events (the outcome may have been pushed out), it is unknown. Submit and
   message outcomes say whether gc delivered or queued the input; a created
   session is named.
 - **Never retried automatically.** A mutation whose connection was lost,
@@ -548,9 +532,8 @@ and never ends or types into a terminal itself.
   running) is outcome unknown, not failed: the mod refetches what it changes
   and offers Retry only once a refetch that started after the outcome became
   unknown has arrived, so the person sees the current state first. A retry
-  after an unknown outcome reuses the action's Idempotency-Key. gc keeps keys
-  in memory for 30 minutes and forgets them on restart, so the button
-  promises deduplication only within that; where gc declares no key the
+  after an unknown outcome of a bead create reuses its Idempotency-Key (gc keeps keys
+  in memory for 30 minutes and forgets them on restart); where gc declares no key the
   button says the action may happen twice. Only a definite refusal (a 4xx, or
   501) is failed, and its retry uses a new key, unless an earlier attempt of
   the same action ended unknown: from then on every retry keeps that key
@@ -659,9 +642,8 @@ arguments separated by `:`; each argument is percent-encoded
   `actions` and gc's own API) before retrying. Reusing the same nonce after
   the 10 minutes is sent again with the same Idempotency-Key, which gc
   deduplicates only within its own 30-minute memory and not across a gc
-  restart; and where gc declares no key (pin, agent and rig actions, sling,
-  bead close and reopen) nothing is deduplicated. The panel's own Retry
-  button keeps the key after an unknown outcome.
+  restart; and where gc declares no key (every action but bead create) nothing is deduplicated. The panel's own Retry
+  button keeps the key after an unknown outcome of a bead create; every other action's Retry is a plain resend.
 - **Same path as the buttons.** Each command calls the same copy method its
   button calls, so it sends the same gc request and leaves the same entry in
   the activity log (the tests compare them pairwise).
@@ -703,8 +685,6 @@ arguments separated by `:`; each argument is percent-encoded
 | `wake:<city>:<session>` | wake a session (Wake) |
 | `suspend:<city>:<session>` | suspend a session (Suspend) |
 | `stop:<city>:<session>` | stop a session's current turn (Stop turn) |
-| `pin:<city>:<session>` | pin a session awake (Pin) |
-| `unpin:<city>:<session>` | clear a session's pin (Unpin) |
 | `close:<city>:<session>[:confirm]` | close a session (Close…, then Close) |
 | `kill:<city>:<session>[:confirm]` | kill a session's runtime (Kill…, then Kill) |
 | `kill-force:<city>:<session>[:confirm]` | force-kill a session's runtime (Kill…, then Force kill) |
@@ -719,7 +699,7 @@ arguments separated by `:`; each argument is percent-encoded
 | `rig-resume:<city>:<rig>` | resume a rig (Resume rig) |
 | `bead-new:<city>:<title>[:<agent>[:confirm]]` | create a bead (+ New bead, then Create); with an agent it is also slung there, which needs confirm (else the form opens filled in) |
 | `sling:<city>:<bead>:<agent>[:confirm]` | sling a bead to an agent (Sling…, then the agent) |
-| `bead-close:<city>:<bead>:<reason>[:confirm]` | close a bead with a reason, which may be empty (Close…, then Close bead) |
+| `bead-close:<city>:<bead>[:confirm]` | close a bead (Close…, then Close) |
 | `bead-reopen:<city>:<bead>` | reopen a closed bead (Reopen) |
 
 **Keys.** `mod.json` is `focusable`: `pane.go` onto a Gas City pane hands it
@@ -805,7 +785,7 @@ GC_BIN=/abs/path/to/gc bun run test:integration
 - **The agent.** `canary/pack/` has one agent whose sessions run
   `canary-agent.sh`: it prints `CANARY READY <alias>`, and on the line
   `close <bead> [<nonce>]` (typed by gc's submit) closes the bead through
-  gc's API with the reason `canary <nonce>` and prints `CANARY DONE`.
+  gc's API and prints `CANARY DONE`.
 - **herdr, in bun.** `test/integration/herdr.ts` loads the bundle as herdr
   does (shared module code, two copies of the city's view) with a real
   `fetch` constrained like herdr's (options `{method, headers, body}`, the
@@ -906,8 +886,8 @@ tab selected, and the mod's probe and gc must agree on each:
 | scope-audit | nothing under that terminal leaks `HC_SCOPE` past the scrub |
 | keyboard | a real XTEST key reaches the mod (`r` refreshes) |
 | bead-input | `bead-new` creates a bead on the board; `submit` sends the agent its close line |
-| bead-closed | the agent's close, with the run's reason, in the mod's closed list and detail |
-| authority | `canary/gc-authority.ts` over gc's `supervisor.request` events and the probe: every gc change (to the city, under it, or creating one) is a write the probe shows, the detail pane's keep-awake pin and its release included; the only other one allowed is the agent's one close of the run's bead after the submit; a probe that was truncated or whose exec log or action ring is full fails the audit |
+| bead-closed | the agent's close in the mod's closed list and detail |
+| authority | `canary/gc-authority.ts` over gc's `supervisor.request` events and the probe: every gc change (to the city, under it, or creating one) is a write the probe shows, the only other one allowed is the agent's one close of the run's bead after the submit; a probe that was truncated or whose exec log or action ring is full fails the audit |
 
 Each stage records its class (infra, product, gc, integration, ui). Every
 call that could hang has a deadline of its own (polls, `herdr-app do`, curl,

@@ -2,12 +2,12 @@
   "schema": "herdr-gascity-compat/1",
   "herdrApp": {
     "minimum": "0.1.14",
-    "tested": ["0.1.14"]
+    "tested": ["0.1.14", "0.1.21"]
   },
   "gc": {
     "repo": "gastownhall/gascity",
-    "minimumCommit": "c7eb6d2f43ca1c0dec508f043b1e75f25470094a",
-    "minimumCommitDate": "2026-11-16T15:57:45+00:00",
-    "minimumRelease": null
+    "minimumCommit": "bdce367a8a79f7496765a3744ba92f0c2ed1b469",
+    "minimumCommitDate": "2026-12-10T09:25:15+00:00",
+    "minimumRelease": "v1.5.2"
   }
 }

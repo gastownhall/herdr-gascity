@@ -126,13 +126,19 @@ function field<T>(f: Fixture, key: string): T {
   return v as T;
 }
 
-/** Polls a 202 request's outcome until it is no longer pending; returns the last answer. */
-async function outcome(r: Recorder, c: string, name: string, accepted: Fixture): Promise<Fixture> {
+/**
+ * Polls the city's event feed for a 202 request's outcome event (its success
+ * event type, or request.failed) until one names the request; returns the
+ * answer that held it, recorded as `name`, and that event.
+ */
+async function outcome(r: Recorder, c: string, name: string, accepted: Fixture, type: string): Promise<{ fixture: Fixture; event: { subject?: string; payload: unknown } }> {
   const id = field<string>(accepted, "request_id");
-  const after = field<string>(accepted, "event_cursor");
   for (let i = 0; ; i++) {
-    const f = await r.send("get-request-outcome", name, "GET", `${c}/request/${encodeURIComponent(id)}`, { query: `after_seq=${after}` });
-    if (f.status !== 200 || field<string>(f, "state") !== "pending" || i >= 20) return f;
+    const f = await r.send("get-v0-city-by-city-name-events", name, "GET", `${c}/events`, { query: `limit=100&type=${encodeURIComponent(type)}` });
+    const items = (f.body as { items?: { subject?: string; payload?: { request_id?: string } }[] }).items ?? [];
+    const event = items.find((e) => e.payload?.request_id === id);
+    if (event) return { fixture: f, event: event as { subject?: string; payload: unknown } };
+    if (i >= 40) throw new Error(`no ${type} event for request ${id}`);
     await sleep(500);
   }
 }
@@ -150,13 +156,11 @@ export async function record(a: Args): Promise<string[]> {
   await r.send("get-v0-city-by-city-name-rigs", "ok", "GET", `${c}/rigs`);
   await r.send("get-v0-city-by-city-name-agents", "ok", "GET", `${c}/agents`);
   await r.send("get-v0-city-by-city-name-sessions", "ok", "GET", `${c}/sessions`, { query: "limit=500" });
-  await r.send("get-v0-city-by-city-name-sessions", "wake-reasons", "GET", `${c}/sessions`, { query: `template=${encodeURIComponent(a.agent)}&wake_reasons=true` });
   await r.send("get-v0-city-by-city-name-sessions", "city-not-running", "GET", `/v0/city/no-such-city-${nonce}/sessions`, { query: "limit=500" });
   await r.send("get-v0-city-by-city-name-session-by-id", "peek", "GET", `${c}/session/${encodeURIComponent(a.session)}`, { query: "peek=true&peek_lines=40" });
   await r.send("get-v0-city-by-city-name-session-by-id", "not-found", "GET", `${c}/session/no-such-session-${nonce}`);
   await r.send("get-v0-city-by-city-name-pending", "ok", "GET", `${c}/pending`);
   await r.send("get-v0-city-by-city-name-session-by-id-transcript", "text", "GET", `${c}/session/${encodeURIComponent(a.session)}/transcript`, { query: "tail=1" });
-  await r.send("get-v0-city-by-city-name-session-by-id-transcript", "cursor-invalidated", "GET", `${c}/session/${encodeURIComponent(a.session)}/transcript`, { query: "after=no-such-entry" });
   await r.send("get-v0-city-by-city-name-session-by-id-pending", "none", "GET", `${c}/session/${encodeURIComponent(a.session)}/pending`);
   await r.send("get-v0-city-by-city-name-events", "ok", "GET", `${c}/events`, { query: "limit=50" });
   await r.send("get-v0-city-by-city-name-events", "cursor", "GET", `${c}/events`, { query: "limit=1" });
@@ -170,50 +174,45 @@ export async function record(a: Args): Promise<string[]> {
   const bead = field<string>(created, "id");
   await r.send("get-v0-city-by-city-name-bead-by-id", "ok", "GET", `${c}/bead/${encodeURIComponent(bead)}`);
   await r.send("get-v0-city-by-city-name-bead-by-id", "not-found", "GET", `${c}/bead/no-such-bead-${nonce}`);
-  await r.send("get-v0-city-by-city-name-work-ready", "ready", "GET", `${c}/work/ready`, { query: "limit=50&exclude_type=session&exclude_type=message" });
+  await r.send("get-v0-city-by-city-name-beads-ready", "ready", "GET", `${c}/beads/ready`);
   await r.send("post-v0-city-by-city-name-sling", "ok", "POST", `${c}/sling`, { body: { target: a.agent, bead } });
-  await r.send("get-v0-city-by-city-name-work-ready", "in-progress", "GET", `${c}/work/ready`, { query: "status=in_progress&limit=50" });
-  await r.send("post-v0-city-by-city-name-bead-by-id-close", "ok", "POST", `${c}/bead/${encodeURIComponent(bead)}/close`, { body: { reason: `recorded ${nonce}` } });
-  await r.send("get-v0-city-by-city-name-work-ready", "closed-seed", "GET", `${c}/work/ready`, { query: "status=closed&sort=newest&limit=20" });
+  await r.send("get-v0-city-by-city-name-beads", "in-progress", "GET", `${c}/beads`, { query: "status=in_progress&limit=200" });
+  await r.send("post-v0-city-by-city-name-bead-by-id-close", "ok", "POST", `${c}/bead/${encodeURIComponent(bead)}/close`);
+  await r.send("get-v0-city-by-city-name-beads", "closed-seed", "GET", `${c}/beads`, { query: "status=closed&limit=100" });
   await r.send("post-v0-city-by-city-name-bead-by-id-reopen", "ok", "POST", `${c}/bead/${encodeURIComponent(bead)}/reopen`);
-  await r.send("post-v0-city-by-city-name-bead-by-id-close", "not-found", "POST", `${c}/bead/no-such-bead-${nonce}/close`, { body: { reason: "x" } });
+  await r.send("post-v0-city-by-city-name-bead-by-id-close", "not-found", "POST", `${c}/bead/no-such-bead-${nonce}/close`);
 
   // Sessions: create (202 + outcome), input, prompt answer without a prompt, lifecycle.
   const made = await r.send("create-session", "accepted", "POST", `${c}/sessions`, {
     body: { kind: "agent", name: a.agent, alias: `rec-${nonce}`, title: "recorder session" },
-    idempotencyKey: `rec-session-${nonce}`,
   });
-  const createdOutcome = await outcome(r, c, "session-create", made);
-  const createdId = field<{ subject?: string }>(createdOutcome, "event").subject;
-  if (!createdId) throw new Error(`session create outcome names no session: ${JSON.stringify(createdOutcome.body)}`);
+  const createdOutcome = await outcome(r, c, "request-result-session-create", made, "request.result.session.create");
+  const createdId = (createdOutcome.event.payload as { session?: { id?: string } }).session?.id;
+  if (!createdId) throw new Error(`session create outcome names no session: ${JSON.stringify(createdOutcome.event)}`);
   // An alias that is taken: accepted, then the outcome is request.failed.
   const dup = await r.send("create-session", "alias-taken-accepted", "POST", `${c}/sessions`, {
-    body: { kind: "agent", name: a.agent, alias: a.agent },
-    idempotencyKey: `rec-dup-${nonce}`,
+    body: { kind: "agent", name: a.agent, alias: `rec-${nonce}` },
   });
-  await outcome(r, c, "session-create-failed", dup);
+  await outcome(r, c, "request-failed", dup, "request.failed");
   const s = encodeURIComponent(a.session);
   const submitted = await r.send("submit-session", "accepted", "POST", `${c}/session/${s}/submit`, {
     body: { message: `hello ${nonce}`, intent: "default" },
-    idempotencyKey: `rec-submit-${nonce}`,
   });
-  await outcome(r, c, "session-submit", submitted);
+  await outcome(r, c, "request-result-session-submit", submitted, "request.result.session.submit");
   const messaged = await r.send("send-session-message", "accepted", "POST", `${c}/session/${s}/messages`, {
     body: { message: `note ${nonce}` },
-    idempotencyKey: `rec-message-${nonce}`,
   });
-  await outcome(r, c, "session-message", messaged);
-  await r.send("respond-session", "no-pending", "POST", `${c}/session/${s}/respond`, { body: { action: "approve" }, idempotencyKey: `rec-respond-${nonce}` });
+  await outcome(r, c, "request-result-session-message", messaged, "request.result.session.message");
+  await r.send("respond-session", "no-pending", "POST", `${c}/session/${s}/respond`, { body: { action: "approve" } });
   await r.send("post-v0-city-by-city-name-session-by-id-wake", "csrf-missing", "POST", `${c}/session/${s}/wake`, { csrf: false });
-  await r.send("post-v0-city-by-city-name-session-by-id-pin", "ok", "POST", `${c}/session/${s}/pin`);
-  await r.send("post-v0-city-by-city-name-session-by-id-unpin", "ok", "POST", `${c}/session/${s}/unpin`);
-  await r.send("post-v0-city-by-city-name-session-by-id-stop", "ok", "POST", `${c}/session/${s}/stop`, { idempotencyKey: `rec-stop-${nonce}` });
-  await r.send("post-v0-city-by-city-name-session-by-id-suspend", "ok", "POST", `${c}/session/${s}/suspend`, { idempotencyKey: `rec-suspend-${nonce}` });
-  await r.send("post-v0-city-by-city-name-session-by-id-wake", "ok", "POST", `${c}/session/${s}/wake`, { idempotencyKey: `rec-wake-${nonce}` });
-  const alias = encodeURIComponent(`rec-${nonce}`);
-  await r.send("post-v0-city-by-city-name-session-by-id-kill", "ok", "POST", `${c}/session/${alias}/kill`, { idempotencyKey: `rec-kill-${nonce}` });
-  await r.send("post-v0-city-by-city-name-session-by-id-close", "ok", "POST", `${c}/session/${alias}/close`, { idempotencyKey: `rec-close-${nonce}` });
-  await r.send("post-v0-city-by-city-name-session-by-id-wake", "closed-session-conflict", "POST", `${c}/session/${encodeURIComponent(createdId)}/wake`, { idempotencyKey: `rec-wake-closed-${nonce}` });
+  await r.send("post-v0-city-by-city-name-session-by-id-stop", "ok", "POST", `${c}/session/${s}/stop`);
+  await sleep(2000); // a suspend right after a stop races the pane's own teardown (gc answers 500)
+  await r.send("post-v0-city-by-city-name-session-by-id-suspend", "ok", "POST", `${c}/session/${s}/suspend`);
+  await r.send("post-v0-city-by-city-name-session-by-id-wake", "ok", "POST", `${c}/session/${s}/wake`);
+  const createdPath = encodeURIComponent(createdId);
+  await r.send("post-v0-city-by-city-name-session-by-id-kill", "ok", "POST", `${c}/session/${createdPath}/kill`);
+  await r.send("post-v0-city-by-city-name-session-by-id-close", "ok", "POST", `${c}/session/${createdPath}/close`);
+  await r.send("post-v0-city-by-city-name-session-by-id-wake", "closed-session-conflict", "POST", `${c}/session/${createdPath}/wake`);
 
   // Agents and rigs.
   await r.send("post-v0-city-by-city-name-agent-by-base-by-action", "suspend", "POST", `${c}/agent/${encodeURIComponent(a.agent)}/suspend`);

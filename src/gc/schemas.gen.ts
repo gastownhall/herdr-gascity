@@ -59,7 +59,6 @@ export const RigResponseSchema: z.ZodMiniType<T.RigResponse> = z.object({
   suspended: z.boolean(),
   agent_count: z.int(),
   running_count: z.int(),
-  default_sling_target: z.optional(z.string()),
 });
 
 export const ListBodyRigResponseSchema: z.ZodMiniType<T.ListBodyRigResponse> = z.object({
@@ -68,21 +67,6 @@ export const ListBodyRigResponseSchema: z.ZodMiniType<T.ListBodyRigResponse> = z
   next_cursor: z.optional(z.string()),
   partial: z.optional(z.boolean()),
   partial_errors: optionalNullableList(z.string()),
-});
-
-export const PoolLimitsSchema: z.ZodMiniType<T.PoolLimits> = z.object({
-  min: z.int(),
-  max: z.int(),
-});
-
-export const SessionProgramStatusSchema: z.ZodMiniType<T.SessionProgramStatus> = z.object({
-  state: enumOf(["idle","working","done","blocked","error"]),
-  kind: z.optional(enumOf(["permission","question","auth"])),
-  progress: z.optional(z.int()),
-  app: z.optional(z.string()),
-  since: z.string(),
-  quiet_since: z.optional(z.string()),
-  working_children: z.int(),
 });
 
 export const SessionInfoSchema: z.ZodMiniType<T.SessionInfo> = z.object({
@@ -97,7 +81,6 @@ export const AgentResponseSchema: z.ZodMiniType<T.AgentResponse> = z.object({
   description: z.optional(z.string()),
   rig: z.optional(z.string()),
   pool: z.optional(z.string()),
-  pool_limits: z.optional(PoolLimitsSchema),
   state: z.string(),
   suspended: z.boolean(),
   running: z.boolean(),
@@ -105,8 +88,6 @@ export const AgentResponseSchema: z.ZodMiniType<T.AgentResponse> = z.object({
   unavailable_reason: z.optional(z.string()),
   active_bead: z.optional(z.string()),
   activity: z.optional(z.string()),
-  activity_source: z.optional(enumOf(["program","transcript"])),
-  program_status: z.optional(SessionProgramStatusSchema),
   provider: z.optional(z.string()),
   session: z.optional(SessionInfoSchema),
 });
@@ -122,7 +103,6 @@ export const ListBodyAgentResponseSchema: z.ZodMiniType<T.ListBodyAgentResponse>
 export const SubmissionCapabilitiesSchema: z.ZodMiniType<T.SubmissionCapabilities> = z.object({
   supports_follow_up: z.boolean(),
   supports_interrupt_now: z.boolean(),
-  supports_steer: z.boolean(),
 });
 
 export const SessionResponseSchema: z.ZodMiniType<T.SessionResponse> = z.object({
@@ -131,26 +111,21 @@ export const SessionResponseSchema: z.ZodMiniType<T.SessionResponse> = z.object(
   title: z.string(),
   display_name: z.optional(z.string()),
   template: z.string(),
-  agent_name: z.optional(z.string()),
   session_name: z.string(),
   rig: z.optional(z.string()),
   pool: z.optional(z.string()),
   kind: z.optional(z.string()),
   provider: z.string(),
-  transport: z.optional(z.string()),
   state: z.string(),
   reason: z.optional(z.string()),
   running: z.boolean(),
   attached: z.boolean(),
   active_bead: z.optional(z.string()),
   activity: z.optional(z.string()),
-  activity_source: z.optional(enumOf(["program","transcript"])),
-  program_status: z.optional(SessionProgramStatusSchema),
   submission_capabilities: z.optional(SubmissionCapabilitiesSchema),
   created_at: z.string(),
   last_active: z.optional(z.string()),
   last_output: z.optional(z.string()),
-  wake_reasons: z.optional(nullableList(z.string())),
 });
 
 export const ListBodySessionResponseSchema: z.ZodMiniType<T.ListBodySessionResponse> = z.object({
@@ -189,7 +164,6 @@ export const SessionPendingResponseSchema: z.ZodMiniType<T.SessionPendingRespons
 });
 
 export const OutputTurnSchema: z.ZodMiniType<T.OutputTurn> = z.object({
-  id: z.optional(z.string()),
   role: z.string(),
   text: z.string(),
   timestamp: z.optional(z.string()),
@@ -206,24 +180,6 @@ export const SessionTranscriptGetResponseSchema: z.ZodMiniType<T.SessionTranscri
   pagination: z.optional(PaginationInfoSchema),
 });
 
-export const ReadyBeadSchema: z.ZodMiniType<T.ReadyBead> = z.object({
-  id: z.string(),
-  title: z.string(),
-  status: z.string(),
-  issue_type: z.string(),
-  priority: z.optional(z.int()),
-  assignee: z.optional(z.string()),
-  labels: optionalNullableList(z.string()),
-  created_at: z.string(),
-  updated_at: z.optional(z.string()),
-  close_reason: z.optional(z.string()),
-  is_blocked: z.optional(z.boolean()),
-});
-
-export const WorkReadyBodySchema: z.ZodMiniType<T.WorkReadyBody> = z.object({
-  items: nullableList(z.unknown()),
-});
-
 export const BeadSchema: z.ZodMiniType<T.Bead> = z.object({
   id: z.string(),
   title: z.string(),
@@ -235,7 +191,16 @@ export const BeadSchema: z.ZodMiniType<T.Bead> = z.object({
   description: z.optional(z.string()),
   created_at: z.string(),
   updated_at: z.optional(z.string()),
-  close_reason: z.optional(z.string()),
+  is_blocked: z.optional(z.boolean()),
+  metadata: z.optional(z.record(z.string(), z.string())),
+});
+
+export const ListBodyBeadSchema: z.ZodMiniType<T.ListBodyBead> = z.object({
+  items: nullableList(z.unknown()),
+  total: z.int(),
+  next_cursor: z.optional(z.string()),
+  partial: z.optional(z.boolean()),
+  partial_errors: optionalNullableList(z.string()),
 });
 
 export const TypedEventStreamEnvelopeSchema: z.ZodMiniType<T.TypedEventStreamEnvelope> = z.object({
@@ -255,39 +220,20 @@ export const ListBodyWireEventSchema: z.ZodMiniType<T.ListBodyWireEvent> = z.obj
   partial_errors: optionalNullableList(z.string()),
 });
 
-export const RequestOutcomeSchema: z.ZodMiniType<T.RequestOutcome> = z.object({
-  request_id: z.string(),
-  operation: enumOf(["session.create","session.message","session.submit"]),
-  state: enumOf(["pending","succeeded","failed","outcome_unknown"]),
-  event: z.optional(TypedEventStreamEnvelopeSchema),
-});
-
 export const AsyncAcceptedBodySchema: z.ZodMiniType<T.AsyncAcceptedBody> = z.object({
   request_id: z.string(),
   status: z.string(),
   event_cursor: z.string(),
-  idempotency_key: z.optional(z.string()),
-  replayed: z.optional(z.boolean()),
 });
 
 export const SessionRespondOutputBodySchema: z.ZodMiniType<T.SessionRespondOutputBody> = z.object({
   id: z.string(),
   status: z.string(),
-  idempotency_key: z.optional(z.string()),
-  replayed: z.optional(z.boolean()),
 });
 
 export const OKWithIDResponseBodySchema: z.ZodMiniType<T.OKWithIDResponseBody> = z.object({
   status: z.string(),
   id: z.optional(z.string()),
-  idempotency_key: z.optional(z.string()),
-  replayed: z.optional(z.boolean()),
-});
-
-export const SessionCommandStatusBodySchema: z.ZodMiniType<T.SessionCommandStatusBody> = z.object({
-  status: z.string(),
-  idempotency_key: z.optional(z.string()),
-  replayed: z.optional(z.boolean()),
 });
 
 export const OKResponseBodySchema: z.ZodMiniType<T.OKResponseBody> = z.object({
@@ -318,7 +264,6 @@ export const RequestFailedPayloadSchema: z.ZodMiniType<T.RequestFailedPayload> =
   operation: enumOf(["city.create","city.unregister","session.create","session.message","session.submit","rig.create"]),
   error_code: z.string(),
   error_message: z.string(),
-  session_id: z.optional(z.string()),
 });
 
 export const BeadEventPayloadSchema: z.ZodMiniType<T.BeadEventPayload> = z.object({
@@ -340,5 +285,4 @@ export const SessionSubmitSucceededPayloadSchema: z.ZodMiniType<T.SessionSubmitS
 export const SessionMessageSucceededPayloadSchema: z.ZodMiniType<T.SessionMessageSucceededPayload> = z.object({
   request_id: z.string(),
   session_id: z.string(),
-  queued: z.boolean(),
 });

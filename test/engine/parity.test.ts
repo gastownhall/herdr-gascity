@@ -200,7 +200,7 @@ describe("the bundled gc client with zod, and the sync engine", () => {
     expect(parsed.results.find((r) => r.fixture === "get-health/malformed")?.ok).toBe(false);
     const sync = (JSON.parse(quick.output) as { sync: SyncSummary }).sync;
     expect(sync.cursor).toBe(7);
-    expect(sync.closed).toEqual([[2, "sc-74"]]);
+    expect(sync.closed).toEqual([[2, "gc-45"]]);
     expect(sync.batches).toEqual([{ seqs: [2, 3], resync: null }, { seqs: [4, 5, 6, 7], resync: null }]);
     expect(sync.outage.kind).toBe("backing-off");
     expect(sync.connection).toEqual({ kind: "connected" });
@@ -209,16 +209,16 @@ describe("the bundled gc client with zod, and the sync engine", () => {
     expect(sync.stores).toBe(0);
     // the agents panel's view-models and the sanitiser over the same snapshot
     expect(sync.agents.region.kind).toBe("ok");
-    expect(sync.agents.groups.map((g) => g.key)).toEqual(["rig:frontend", "city"]);
-    expect(sync.agents.groups.flatMap((g) => g.agents.flatMap((a) => a.sessions.map((x) => x.id))).sort()).toEqual(["sc-20", "sc-5", "sc-6"]);
-    expect(sync.detail).toMatchObject({ kind: "session", id: "sc-20" });
+    expect(sync.agents.groups.map((g) => g.key)).toEqual(["rig:scratch-rig", "city"]);
+    expect(sync.agents.groups.flatMap((g) => g.agents.flatMap((a) => a.sessions.map((x) => x.id))).sort()).toEqual(["gc-38"]);
+    expect(sync.detail).toMatchObject({ kind: "session", id: "gc-38" });
     // the work board over the same snapshot: the closed bead left Ready and heads Recently closed
-    expect(sync.board.ready.cards.map((c) => c.id)).toEqual(["sc-18", "fe-1", "sc-58"]);
-    expect(sync.board.closed.recent).toMatchObject([{ id: "sc-74", seq: 2, closeReason: "closed in the scenario" }]);
-    expect(sync.board.closed.earlier.map((c) => c.id)).not.toContain("sc-60");
-    expect(sync.board.hidden).toBe(2); // the session bead in the seed, and the session close
-    expect(sync.beadDetail).toMatchObject({ kind: "bead", id: "sc-74", closeReason: "closed in the scenario", description: "recorded for the herdr-gascity contract fixtures" });
-    // actions: a 202 followed to "delivered", an answer, a 503 retried with the same key, and one whose copy went (unknown, not pending)
+    expect(sync.board.ready.cards.map((c) => c.id)).toEqual(["gc-24"]);
+    expect(sync.board.closed.recent).toMatchObject([{ id: "gc-45", seq: 2, closeReason: "closed in the scenario" }]);
+    expect(sync.board.closed.earlier).toEqual([]); // the recorded seed is order-run bookkeeping (hidden)
+    expect(sync.board.hidden).toBe(1); // the session close (the seed is not counted: its beads are not closes the store saw)
+    expect(sync.beadDetail).toMatchObject({ kind: "bead", id: "gc-45", closeReason: "closed in the scenario", description: "recorded for the herdr-gascity contract fixtures" });
+    // actions: a 202 followed to its result event, an answer, a 503 retried, and one whose copy went (unknown, not pending)
     expect(sync.actions).toEqual([
       { kind: "session.submit", state: "done", attempt: 1 },
       { kind: "session.respond", state: "done", attempt: 1 },
@@ -227,17 +227,16 @@ describe("the bundled gc client with zod, and the sync engine", () => {
       { kind: "bead.sling", state: "done", attempt: 1 },
       { kind: "session.wake", state: "unknown", attempt: 1 },
     ]);
-    expect(sync.activity[5]).toEqual(["Send · session sc-20", "done", "delivered"]);
+    expect(sync.activity[5]).toEqual(["Send · session gc-38", "done", "queued: the session gets it when it next runs"]);
     // a work action: a new bead (with its Idempotency-Key), then the sling of the created bead (none: gc declares none)
     expect(sync.workPosts).toEqual([
       { path: "/v0/city/scratch/beads", body: { title: "recorder bead mw8vmef1", priority: 2 }, key: "uuid" },
-      { path: "/v0/city/scratch/sling", body: { target: "worker", bead: "sc-74" }, key: "none" },
+      { path: "/v0/city/scratch/sling", body: { target: "core.control-dispatcher", bead: "gc-45" }, key: "none" },
     ]);
-    expect(sync.activity[1]).toEqual(["Sling to worker · bead sc-74", "done", "gc: slung bead sc-74 to worker; convoy sc-75"]);
-    expect(sync.activity[2]?.[2]).toMatch(/^gc: created bead sc-74; then Sling to worker: sent \(action \d+\)$/);
+    expect(sync.activity[1]).toEqual(["Sling to core.control-dispatcher · bead gc-45", "done", "gc: slung bead gc-45 to canary.canary-agent; convoy gc-46"]);
+    expect(sync.activity[2]?.[2]).toMatch(/^gc: created bead gc-45; then Sling to core.control-dispatcher: sent \(action \d+\)$/);
     expect(sync.retryOk).toBe(true);
-    expect(sync.sameKeyRetry).toBe(true);
-    expect(sync.keyShapes).toEqual([true, true, true, true, true]);
+        expect(sync.keyShapes).toEqual([false, false, false, false, false]); // gc v1.5.2 declares an Idempotency-Key only on a bead create
     expect(sync.sanitized).toEqual([
       "abcde f",
       "line\nnext",
@@ -245,27 +244,27 @@ describe("the bundled gc client with zod, and the sync engine", () => {
     ]);
     const commands = (JSON.parse(quick.output) as { commands: CommandSummary }).commands;
     expect(commands.roundTrip.every((r) => r.same === true)).toBe(true);
-    expect(commands.roundTrip.find((r) => r.raw.startsWith("submit"))?.command).toEqual({ verb: "submit", city: "scratch", session: "sc-20", text: "close fe-1: \u2713 done" });
+    expect(commands.roundTrip.find((r) => r.raw.startsWith("submit"))?.command).toEqual({ verb: "submit", city: "scratch", session: "gc-38", text: "close gc-24: \u2713 done" });
     expect(commands.roundTrip.find((r) => r.raw.startsWith("session-new"))?.nonce).toBe("n1");
     expect(commands.refused.map((r) => r.error)).toEqual([
       'unknown command "explode"', "wake: expected wake:<city>:<session>", "argument 2 has a bad percent escape",
       'close: the argument after <city>:<session> can only be "confirm"', 'probe: expected "on" or "off", got "maybe"',
       undefined,
     ]);
-    expect(commands.toasts).toEqual([[], ["sc-6/b"], [], ["sc-6/c"]]);
+    expect(commands.toasts).toEqual([[], ["gc-28/b"], [], ["gc-28/c"]]);
     expect(commands.claims).toEqual([true, false, true]);
-    expect(commands.focus).toEqual([{ city: "scratch", session: "sc-20", seq: 2, at: 2000 }, null]);
+    expect(commands.focus).toEqual([{ city: "scratch", session: "gc-38", seq: 2, at: 2000 }, null]);
     const terminal = (JSON.parse(quick.output) as { terminal: TerminalSummary }).terminal;
     // asleep: one GET, the wake, polls until running; then one tab in the local space (the active one is remote);
     // the second open finds the session running (one GET, no wake) and its attach still running: its tab is selected
-    expect(terminal.paths).toEqual(["GET /v0/city/scratch/session/sc-20", "POST /v0/city/scratch/session/sc-20/wake",
-      "GET /v0/city/scratch/session/sc-20", "GET /v0/city/scratch/session/sc-20", "GET /v0/city/scratch/session/sc-20"]);
+    expect(terminal.paths).toEqual(["GET /v0/city/scratch/session/gc-38", "POST /v0/city/scratch/session/gc-38/wake",
+      "GET /v0/city/scratch/session/gc-38", "GET /v0/city/scratch/session/gc-38", "GET /v0/city/scratch/session/gc-38"]);
     expect(terminal.opened).toEqual([{
-      space: "s1", name: "worker/sc-20",
-      argv: ["env", "-u", "HC_SCOPE", "-u", "HC_TERMINAL_ID", "-u", "HC_TERMINAL_SOCKET", "gc", "--city", "/scratch/city", "session", "attach", "sc-20", "--no-start"],
+      space: "s1", name: "worker/gc-38",
+      argv: ["env", "-u", "HC_SCOPE", "-u", "HC_TERMINAL_ID", "-u", "HC_TERMINAL_SOCKET", "gc", "--city", "/scratch/city", "session", "attach", "gc-38", "--no-start"],
     }]);
     expect(terminal.selected).toEqual(["t2"]);
-    expect(terminal.activity.map((r) => [r[0], r[1]])).toEqual([["Open terminal · session sc-20", "done"], ["Open terminal · session sc-20", "done"]]);
+    expect(terminal.activity.map((r) => [r[0], r[1]])).toEqual([["Open terminal · session gc-38", "done"], ["Open terminal · session gc-38", "done"]]);
     expect(terminal.activity[1]?.[2]).toBe("opened in a new tab (terminal t5)");
     expect(terminal.activity[0]?.[2]).toBe("already open: showed its tab (terminal t5)");
     expect(terminal.guards).toEqual({ argv: [null, true], noStart: [true, false, false], url: [null, true], path: [null, true] });

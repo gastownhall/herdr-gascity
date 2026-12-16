@@ -5,9 +5,8 @@
 # terminal (gc's submit types the text and Enter into a tmux session):
 #
 #   close <bead-id> [<nonce>]  prints "CANARY WORKING", closes the bead through
-#                              the city's gc API with the reason
-#                              "canary <nonce>" (or "canary"), then prints
-#                              "CANARY DONE <bead-id> <nonce>", or
+#                              the city's gc API (gc takes no close reason), then
+#                              prints "CANARY DONE <bead-id> <nonce>", or
 #                              "CANARY FAILED <why>"
 #   anything else              prints "CANARY IGNORED"
 #
@@ -56,13 +55,10 @@ close_bead() {
 		say "CANARY FAILED CANARY_CITY is not a plain name"
 		return
 	fi
-	reason="canary${nonce:+ $nonce}"
 	say "CANARY WORKING $bead"
 	if out=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' \
 		-X POST \
-		-H 'Content-Type: application/json' \
 		-H 'X-GC-Request: herdr-gascity-canary-agent' \
-		--data "{\"reason\":\"$reason\"}" \
 		"$CANARY_API_URL/v0/city/$CANARY_CITY/bead/$bead/close" 2>&1); then
 		case $out in
 		2??) say "CANARY DONE $bead${nonce:+ $nonce}" ;;

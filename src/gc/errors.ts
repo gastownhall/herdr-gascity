@@ -7,9 +7,9 @@
 // guards in huma_handlers_supervisor.go). They are a contract by convention
 // only: gc writes no machine-readable `code` on them.
 
-import { decodeValue, isUnrecognized } from "./decode.ts";
-import { ErrorModelSchema, RequestFailedPayloadSchema } from "./schemas.gen.ts";
-import type { ErrorModel, RequestFailedPayload, RequestOutcome } from "./types.gen.ts";
+import { decodeValue } from "./decode.ts";
+import { ErrorModelSchema } from "./schemas.gen.ts";
+import type { ErrorModel, RequestFailedPayload } from "./types.gen.ts";
 
 /** An RFC 9457 problem body as gc sends it. */
 export type ProblemDetails = ErrorModel;
@@ -23,16 +23,16 @@ export type OutcomeUnknownCause =
   | "unreadable-response"
   /** herdr's fetch followed a redirect away from the gc API's loopback origin. */
   | "redirected"
+  /** No event reported the request within the poll limit: gc never said (the request may still be running, or its event was lost). */
   | "outcome-poll-expired"
-  /** Asking gc for the outcome failed in a way that will not pass (e.g. gc no longer knows the request). */
+  /** Reading gc's event feed for the outcome failed in a way that will not pass. */
   | "outcome-poll-failed"
-  | "reported-by-gc"
+  /** The feed's newest events of the request's types all postdate it, and the page was full: the request's own event may have been pushed out of it. */
+  | "outcome-events-missed"
   /** gc answered a mutation with a server error (5xx other than 501): it may have been applied (e.g. 503 write_unconfirmed). */
   | "server-error"
   /** gc answered 409 idempotency-in-flight: a request with the same key is still running. */
   | "idempotency-in-flight"
-  /** gc reported an outcome state this pin does not know. */
-  | "unrecognized-state"
   /** The request was in flight when herdr cancelled it with the copy that started it. */
   | "cancelled";
 
@@ -61,7 +61,7 @@ export type GcError =
   /** A body that does not match the pinned model. */
   | { kind: "decode"; operationId: string; path: string; issues: string[] }
   /** A 202 request that gc reports as failed. */
-  | { kind: "outcome-failed"; requestId: string; operation: RequestOutcome["operation"]; payload: RequestFailedPayload }
+  | { kind: "outcome-failed"; requestId: string; operation: RequestFailedPayload["operation"]; payload: RequestFailedPayload }
   /** A mutation that may or may not have happened: refetch before allowing a retry. */
   | { kind: "outcome-unknown"; requestId: string | null; operationId: string; cause: OutcomeUnknownCause; issues?: string[] }
   /** A program the mod ran failed. */
@@ -171,33 +171,6 @@ export function problemHint(error: GcError): "answer-pending-prompt" | null {
   const { code, detail } = error.problem;
   if (code !== undefined && code !== CODE_SESSION_CONFLICT) return null;
   return detail?.startsWith("pending_interaction:") ? "answer-pending-prompt" : null;
-}
-
-const OUTCOME_OP = "get-request-outcome";
-
-/**
- * The failure a 202 request's outcome reports, or null while it is pending or
- * when it succeeded. A state this pin does not know is outcome-unknown: it is
- * never read as success.
- */
-export function outcomeFailure(outcome: RequestOutcome): GcError | null {
-  if (outcome.state === "outcome_unknown") {
-    return { kind: "outcome-unknown", requestId: outcome.request_id, operationId: OUTCOME_OP, cause: "reported-by-gc" };
-  }
-  if (isUnrecognized(outcome.state)) {
-    return {
-      kind: "outcome-unknown", requestId: outcome.request_id, operationId: OUTCOME_OP, cause: "unrecognized-state",
-      issues: [`state: ${outcome.state.raw}`],
-    };
-  }
-  if (outcome.state !== "failed") return null;
-  const event = outcome.event;
-  if (!event || event.type !== "request.failed") {
-    return { kind: "decode", operationId: OUTCOME_OP, path: "event", issues: ["event: a failed outcome must carry a request.failed event"] };
-  }
-  const payload = decodeValue(RequestFailedPayloadSchema, event.payload, OUTCOME_OP, "event.payload");
-  if (!payload.ok) return payload.error;
-  return { kind: "outcome-failed", requestId: outcome.request_id, operation: outcome.operation, payload: payload.value };
 }
 
 /** gc's problem code for a same-key request still running (internal/api/apierr/catalog.go). */

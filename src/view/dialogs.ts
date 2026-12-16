@@ -20,8 +20,6 @@ export interface DialogActions {
   chooseSlingTarget(index: number | null, cx: GpuiContext): void;
   /** Creates the bead from the form's inputs. */
   createBead(cx: GpuiContext): void;
-  /** Closes the form's bead with the typed reason. */
-  closeBead(cx: GpuiContext): void;
   retryAction(id: number, cx: GpuiContext): void;
   refreshAction(id: number, cx: GpuiContext): void;
 }
@@ -45,8 +43,6 @@ export interface DialogInputs {
   beadDescription: InputState;
   beadPriority: InputState;
   beadLabels: InputState;
-  /** The close-bead form's reason. */
-  closeReason: InputState;
 }
 
 function field(id: string, text: string, state: InputState): GpuiElement {
@@ -88,13 +84,6 @@ export function renderDialog(d: DialogModel | null, theme: ThemeRead, actions: D
       .child(button("gascity-dialog-create", "Start session", (cx) => actions.createSession(cx))).child(cancel));
   }
   if (d.kind === "new-bead") return newBeadForm(d, theme, actions, inputs, cancel);
-  if (d.kind === "close-bead") {
-    let form = v_flex().id("gascity-dialog").gap(4).child(label("gascity-dialog-question", d.question))
-      .child(muted(label("gascity-dialog-detail", d.detail), theme));
-    if (inputs !== null) form = form.child(field("gascity-dialog-reason", "Reason:", inputs.closeReason));
-    return form.child(h_flex().id("gascity-dialog-buttons").gap(8)
-      .child(button("gascity-dialog-close-bead", "Close bead", (cx) => actions.closeBead(cx))).child(cancel));
-  }
   if (d.kind === "pick") {
     const picks = d.choices.map((c, i) => button(`gascity-dialog-pick-${i}`, c, (cx) => actions.confirm(i, cx)));
     return v_flex().id("gascity-dialog").gap(4).child(label("gascity-dialog-question", d.question))

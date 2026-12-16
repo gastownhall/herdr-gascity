@@ -1,5 +1,5 @@
 {
-  "provenance": "synthesized: the scratch city's subprocess provider has no pending interactions (respond answers 501 there, see no-pending.json). Body per gc 9ba215cb internal/api/huma_handlers_sessions_command.go humaHandleSessionRespond: status \"accepted\", id, idempotency_key; validated against the pin like every fixture.",
+  "provenance": "synthesized: the scratch city's sessions have no pending interactions (respond answers 409 no_pending there, see no-pending.json). Body per gc v1.5.2 internal/api/huma_handlers_sessions_command.go humaHandleSessionRespond: status \"accepted\" and the session id; validated against the pin like every fixture.",
   "request": {
     "method": "POST",
     "path": "/v0/city/scratch/session/sc-20/respond",
@@ -12,7 +12,6 @@
   "status": 202,
   "body": {
     "id": "sc-20",
-    "status": "accepted",
-    "idempotency_key": "rec-respond-synthesized"
+    "status": "accepted"
   }
 }

@@ -9,6 +9,7 @@ const SESSION = {
   running: true, attached: false, created_at: "2026-11-09T00:00:00Z",
 };
 const OP = "get-v0-city-by-city-name-session-by-id";
+const FAILED = { request_id: "req-1", operation: "session.fork", error_code: "c", error_message: "m" };
 
 describe("decodeValue", () => {
   test("unknown extra fields are ignored, not kept", () => {
@@ -25,10 +26,10 @@ describe("decodeValue", () => {
   });
 
   test("a wrong type deep inside is reported with the full path", () => {
-    const r = decodeValue(S.SessionResponseSchema, { ...SESSION, program_status: { state: "idle", since: "t", working_children: "2" } }, OP);
+    const r = decodeValue(S.SessionResponseSchema, { ...SESSION, submission_capabilities: { supports_follow_up: "yes", supports_interrupt_now: true } }, OP);
     expect(r.ok ? null : r.error).toEqual({
-      kind: "decode", operationId: OP, path: "program_status.working_children",
-      issues: ["program_status.working_children: expected number, got string"],
+      kind: "decode", operationId: OP, path: "submission_capabilities.supports_follow_up",
+      issues: ["submission_capabilities.supports_follow_up: expected boolean, got string"],
     });
   });
 
@@ -39,19 +40,16 @@ describe("decodeValue", () => {
   });
 
   test("enum drift decodes to unrecognized instead of failing", () => {
-    const r = decodeValue(S.SessionResponseSchema, {
-      ...SESSION, activity_source: "program", program_status: { state: "napping", kind: "permission", since: "t", working_children: 0 },
-    }, OP);
+    const r = decodeValue(S.RequestFailedPayloadSchema, FAILED, "t");
     if (!r.ok) throw new Error(JSON.stringify(r.error));
-    expect(r.value.activity_source).toBe("program");
-    expect(r.value.program_status?.state).toEqual({ kind: "unrecognized", raw: "napping" });
-    expect(isUnrecognized(r.value.program_status?.state)).toBe(true);
-    expect(unrecognizedIn(r.value)).toEqual([{ path: "program_status.state", raw: "napping" }]);
+    expect(r.value.operation).toEqual({ kind: "unrecognized", raw: "session.fork" });
+    expect(isUnrecognized(r.value.operation)).toBe(true);
+    expect(unrecognizedIn(r.value)).toEqual([{ path: "operation", raw: "session.fork" }]);
   });
 
   test("an enum field of the wrong type is still an error", () => {
-    const r = decodeValue(S.SessionResponseSchema, { ...SESSION, activity_source: 7 }, OP);
-    expect(r.ok ? null : r.error).toMatchObject({ path: "activity_source", issues: ["activity_source: no accepted form matched number"] });
+    const r = decodeValue(S.RequestFailedPayloadSchema, { ...FAILED, operation: 7 }, "t");
+    expect(r.ok ? null : r.error).toMatchObject({ path: "operation", issues: ["operation: no accepted form matched number"] });
   });
 
   test("gc's [\"array\",\"null\"] decodes null and absent to []", () => {
@@ -59,15 +57,6 @@ describe("decodeValue", () => {
     expect(r.ok && r.value.partial_errors).toEqual([]);
     const n = decodeValue(S.ListBodyRigResponseSchema, { items: null, total: 0, partial_errors: null }, "x");
     expect(n.ok && [n.value.items, n.value.partial_errors]).toEqual([[], []]);
-  });
-
-  test("wake_reasons keeps 'not requested' (absent) apart from 'none' (null or [])", () => {
-    const absent = decodeValue(S.SessionResponseSchema, SESSION, OP);
-    const none = decodeValue(S.SessionResponseSchema, { ...SESSION, wake_reasons: null }, OP);
-    const some = decodeValue(S.SessionResponseSchema, { ...SESSION, wake_reasons: ["config"] }, OP);
-    expect(absent.ok && "wake_reasons" in absent.value).toBe(false);
-    expect(none.ok && none.value.wake_reasons).toEqual([]);
-    expect(some.ok && some.value.wake_reasons).toEqual(["config"]);
   });
 
   test("issues are capped", () => {

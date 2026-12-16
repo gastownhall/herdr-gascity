@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/v0/city/scratch/session/no-such-session-mw8vmef1",
+    "path": "/v0/city/scratch/session/no-such-session-mxpeiy6q",
     "query": ""
   },
   "status": 404,
@@ -9,7 +9,7 @@
     "type": "urn:gascity:error:session-not-found",
     "title": "Session Not Found",
     "status": 404,
-    "detail": "not_found: session not found: \"no-such-session-mw8vmef1\"",
+    "detail": "not_found: session not found: \"no-such-session-mxpeiy6q\"",
     "code": "session-not-found"
   }
 }

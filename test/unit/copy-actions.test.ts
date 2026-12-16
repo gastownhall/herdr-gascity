@@ -97,12 +97,12 @@ describe("a copy's actions", () => {
     const { host, gc, open, click, posts } = setup();
     const a = await open();
     await host.advance(3000);
-    gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "ok", id: "sc-20" } } : undefined);
-    await click(a, (c) => c.request(sessionWake("sc-20")));
-    expect(posts("/session/sc-20/wake")).toHaveLength(1);
+    gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "ok", id: "gc-38" } } : undefined);
+    await click(a, (c) => c.request(sessionWake("gc-38")));
+    expect(posts("/session/gc-38/wake")).toHaveLength(1);
     await host.advance(500);
     const rows = a.copy.view(host.now()).activity?.rows ?? [];
-    expect(rows.map((r) => [r.title, r.tone, r.detail])).toEqual([["Wake · session sc-20", "done", "gc: ok"]]);
+    expect(rows.map((r) => [r.title, r.tone, r.detail])).toEqual([["Wake · session gc-38", "done", "gc: ok"]]);
   });
 
   test("a destructive action asks first: nothing is sent until confirmed, and cancel sends nothing", async () => {
@@ -110,18 +110,18 @@ describe("a copy's actions", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "ok" } } : undefined);
-    await click(a, (c) => c.request(sessionClose("sc-20")));
+    await click(a, (c) => c.request(sessionClose("gc-38")));
     expect(a.copy.view(host.now()).dialog).toEqual({
-      kind: "confirm", question: "Close session sc-20?",
+      kind: "confirm", question: "Close session gc-38?",
       choices: [{ label: "Close", detail: expect.stringContaining("permanently") }],
     });
     await click(a, (c) => c.cancelDialog());
     expect(a.copy.view(host.now()).dialog).toBeNull();
     expect(posts("/close")).toHaveLength(0);
 
-    await click(a, (c) => c.request(agentSuspend("frontend/builder")));
+    await click(a, (c) => c.request(agentSuspend("scratch-rig/core.control-dispatcher")));
     await click(a, (c) => c.confirm(0));
-    expect(posts("/agent/frontend/builder/suspend")).toHaveLength(1);
+    expect(posts("/agent/scratch-rig/core.control-dispatcher/suspend")).toHaveLength(1);
   });
 
   test("kill offers a plain and a forced kill", async () => {
@@ -129,11 +129,11 @@ describe("a copy's actions", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "ok" } } : undefined);
-    await click(a, (c) => c.requestKill("sc-20"));
+    await click(a, (c) => c.requestKill("gc-38"));
     const d = a.copy.view(host.now()).dialog;
     expect(d?.kind === "confirm" ? d.choices.map((x) => x.label) : []).toEqual(["Kill", "Force kill"]);
     await click(a, (c) => c.confirm(1));
-    expect(posts("/session/sc-20/kill").map((r) => r.query.get("force"))).toEqual(["true"]);
+    expect(posts("/session/gc-38/kill").map((r) => r.query.get("force"))).toEqual(["true"]);
   });
 
   test("an action under way is not sent twice; the copy says why", async () => {
@@ -141,8 +141,8 @@ describe("a copy's actions", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = (req) => (req.method === "POST" ? { hold: true } : undefined);
-    await click(a, (c) => c.request(sessionWake("sc-20")));
-    await click(a, (c) => c.request(sessionWake("sc-20")));
+    await click(a, (c) => c.request(sessionWake("gc-38")));
+    await click(a, (c) => c.request(sessionWake("gc-38")));
     expect(posts("/wake")).toHaveLength(1);
     expect(a.copy.view(host.now()).notice).toBe("Wake is already under way");
   });
@@ -151,19 +151,19 @@ describe("a copy's actions", () => {
     const { host, gc, open, click, posts } = setup();
     const a = await open();
     await host.advance(3000);
-    a.copy.selectSession("sc-20");
+    a.copy.selectSession("gc-38");
     await host.advance(1000);
     gc.override = (req) => (req.method === "POST" ? { status: 202, body: fixtureBody("submit-session", "accepted") } : undefined);
     let sent: boolean[] = [];
     await click(a, (c) => {
-      sent = [c.sendInputTo("sc-20", "  ", "default"), c.sendInputTo("sc-20", "close fe-12", "default"), c.sendInputTo("sc-20", "stop", "interrupt_now"), c.sendInputTo("sc-20", "later", "message")];
+      sent = [c.sendInputTo("gc-38", "  ", "default"), c.sendInputTo("gc-38", "close fe-12", "default"), c.sendInputTo("gc-38", "stop", "interrupt_now"), c.sendInputTo("gc-38", "later", "message")];
     });
     expect(sent).toEqual([false, true, true, true]);
     await host.runTurns();
-    expect(posts("/session/sc-20/submit").map((r) => JSON.parse(r.init.body ?? "{}"))).toEqual([
+    expect(posts("/session/gc-38/submit").map((r) => JSON.parse(r.init.body ?? "{}"))).toEqual([
       { message: "close fe-12", intent: "default" }, { message: "stop", intent: "interrupt_now" },
     ]);
-    expect(posts("/session/sc-20/messages").map((r) => JSON.parse(r.init.body ?? "{}"))).toEqual([{ message: "later" }]);
+    expect(posts("/session/gc-38/messages").map((r) => JSON.parse(r.init.body ?? "{}"))).toEqual([{ message: "later" }]);
   });
 
   test("an answer sends gc's option and request id for the open session's prompt", async () => {
@@ -171,13 +171,13 @@ describe("a copy's actions", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = (req) => {
-      if (req.path.endsWith("/session/sc-20/pending")) {
+      if (req.path.endsWith("/session/gc-38/pending")) {
         return { status: 200, body: { supported: true, pending: { request_id: "perm-1", kind: "permission", prompt: "Run?", options: ["approve", "deny"] } } };
       }
       if (req.method === "POST") return { status: 202, body: fixtureBody("respond-session", "accepted") };
       return undefined;
     };
-    a.copy.selectSession("sc-20");
+    a.copy.selectSession("gc-38");
     await host.advance(1000);
     await click(a, (c) => c.answer("perm-1", "deny"));
     expect(posts("/respond").map((r) => JSON.parse(r.init.body ?? "{}"))).toEqual([{ action: "deny", request_id: "perm-1" }]);
@@ -189,14 +189,14 @@ describe("a copy's actions", () => {
     await host.advance(3000);
     let prompt = { request_id: "perm-A", kind: "permission", prompt: "Delete the build cache?", options: ["approve", "deny"] };
     gc.override = (req) => {
-      if (req.path.endsWith("/session/sc-20/pending")) return { status: 200, body: { supported: true, pending: prompt } };
+      if (req.path.endsWith("/session/gc-38/pending")) return { status: 200, body: { supported: true, pending: prompt } };
       if (req.path === "/v0/city/scratch/pending") {
-        return { status: 200, body: { items: [{ session_id: "sc-20", request_id: prompt.request_id, kind: "permission" }], total: 1 } };
+        return { status: 200, body: { items: [{ session_id: "gc-38", request_id: prompt.request_id, kind: "permission" }], total: 1 } };
       }
       if (req.method === "POST") return { status: 202, body: fixtureBody("respond-session", "accepted") };
       return undefined;
     };
-    a.copy.selectSession("sc-20");
+    a.copy.selectSession("gc-38");
     await host.advance(1000);
     const shown = a.copy.view(host.now()).detail;
     if (shown.kind !== "session" || shown.pending.kind !== "prompt") throw new Error("no prompt shown");
@@ -216,10 +216,10 @@ describe("a copy's actions", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = (req) => (req.method === "POST" ? { status: 202, body: fixtureBody("create-session", "accepted") } : undefined);
-    await click(a, (c) => c.openNewSession("frontend/builder"));
-    expect(a.copy.view(host.now()).dialog).toEqual({ kind: "new-session", agent: "frontend/builder" });
+    await click(a, (c) => c.openNewSession("scratch-rig/core.control-dispatcher"));
+    expect(a.copy.view(host.now()).dialog).toEqual({ kind: "new-session", agent: "scratch-rig/core.control-dispatcher" });
     await click(a, (c) => c.createSession(" fix-login "));
-    expect(posts("/sessions").map((r) => JSON.parse(r.init.body ?? "{}"))).toEqual([{ kind: "agent", name: "frontend/builder", alias: "fix-login" }]);
+    expect(posts("/sessions").map((r) => JSON.parse(r.init.body ?? "{}"))).toEqual([{ kind: "agent", name: "scratch-rig/core.control-dispatcher", alias: "fix-login" }]);
     expect(a.copy.view(host.now()).dialog).toBeNull();
   });
 
@@ -229,17 +229,17 @@ describe("a copy's actions", () => {
     const b = await open();
     await host.advance(3000);
     gc.override = (req) => (req.method === "POST" ? { hold: true } : undefined);
-    await click(a, (c) => c.request(sessionWake("sc-20")));
+    await click(a, (c) => c.request(sessionWake("gc-38")));
     await close(a);
     const row = b.copy.view(host.now()).activity?.rows[0];
     expect(row?.tone).toBe("unknown");
     await host.advance(6000);
     const ready = b.copy.view(host.now()).activity?.rows[0];
-    expect(ready?.retry).toEqual({ kind: "retry", label: "Retry (same key: gc deduplicates it within 30 min, not across a gc restart)" });
+    expect(ready?.retry).toEqual({ kind: "retry", label: "Retry (gc cannot deduplicate this: it may happen twice)" });
     gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "ok" } } : undefined);
     await click(b, (c) => c.retryAction(ready?.id ?? -1));
     expect(posts("/wake")).toHaveLength(2);
-    expect(posts("/wake").map((r) => r.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-1"]);
+    expect(posts("/wake").map((r) => r.init.headers["Idempotency-Key"])).toEqual([undefined, undefined]); // gc takes no key on a wake
   });
 
   test("retrying a destructive action asks again", async () => {
@@ -247,13 +247,13 @@ describe("a copy's actions", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = (req) => (req.method === "POST" ? { status: 500, body: { title: "x", status: 500, detail: "boom" } } : undefined);
-    await click(a, (c) => c.request(sessionClose("sc-20")));
+    await click(a, (c) => c.request(sessionClose("gc-38")));
     await click(a, (c) => c.confirm(0));
     await host.advance(500);
     const id = a.copy.view(host.now()).activity?.rows[0]?.id ?? -1;
     await click(a, (c) => c.retryAction(id));
     expect(posts("/close")).toHaveLength(1);
-    expect(a.copy.view(host.now()).dialog).toMatchObject({ kind: "confirm", question: "Retry: Close session sc-20?" });
+    expect(a.copy.view(host.now()).dialog).toMatchObject({ kind: "confirm", question: "Retry: Close session gc-38?" });
     await click(a, (c) => c.confirm(0));
     expect(posts("/close")).toHaveLength(2);
   });
@@ -268,7 +268,7 @@ describe("a change gc refuses for the whole city reaches the header", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = refuse(401, "missing X-GC-City-Write grant");
-    await click(a, (c) => c.request(sessionWake("sc-20")));
+    await click(a, (c) => c.request(sessionWake("gc-38")));
     await host.advance(500);
     let h = a.copy.view(host.now()).header;
     expect(a.copy.view(host.now()).activity?.rows[0]?.tone).toBe("failed");
@@ -277,7 +277,7 @@ describe("a change gc refuses for the whole city reaches the header", () => {
       "This city requires signed write grants; the Herdr mod does not mint them, so it is read-only here (gc: missing X-GC-City-Write grant).",
     ]);
     gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "ok" } } : undefined);
-    await click(a, (c) => c.request(agentSuspend("frontend/builder")));
+    await click(a, (c) => c.request(agentSuspend("scratch-rig/core.control-dispatcher")));
     await click(a, (c) => c.confirm(0));
     await host.advance(500);
     h = a.copy.view(host.now()).header;
@@ -291,7 +291,7 @@ describe("a change gc refuses for the whole city reaches the header", () => {
     const b = await open();
     await host.advance(3000);
     gc.override = refuse(403, "read_only: mutations are disabled on a non-loopback bind");
-    await click(a, (c) => c.request(sessionWake("sc-20")));
+    await click(a, (c) => c.request(sessionWake("gc-38")));
     await host.advance(500);
     for (const o of [a, b]) {
       const h = o.copy.view(host.now()).header;
@@ -306,12 +306,12 @@ describe("a change gc refuses for the whole city reaches the header", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = refuse(401, "missing X-GC-City-Write grant");
-    await click(a, (c) => c.request(sessionWake("sc-20")));
+    await click(a, (c) => c.request(sessionWake("gc-38")));
     await host.advance(500);
     expect(a.copy.view(host.now()).header.chip).toEqual({ tone: "warn", text: "connected, read-only" });
     const before = gc.seen.filter((r) => r.method === "POST").length;
     await click(a, (c) => {
-      expect(c.openTerminal("sc-20")).toBe(true);
+      expect(c.openTerminal("gc-38")).toBe(true);
     });
     await host.advance(1000);
     expect(gc.seen.filter((r) => r.method === "POST").length).toBe(before);
@@ -321,7 +321,7 @@ describe("a change gc refuses for the whole city reaches the header", () => {
     expect(v.header.chip).toEqual({ tone: "warn", text: "connected, read-only" });
     expect(v.header.banners).toHaveLength(1);
     gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "ok" } } : undefined);
-    await click(a, (c) => c.request(sessionWake("sc-20")));
+    await click(a, (c) => c.request(sessionWake("gc-38")));
     await host.advance(500);
     expect(posts("/wake").length).toBeGreaterThan(0);
     expect(a.copy.view(host.now()).header.chip).toEqual({ tone: "ok", text: "connected" });
@@ -333,7 +333,7 @@ describe("a change gc refuses for the whole city reaches the header", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = refuse(409, "conflict: session is closing");
-    await click(a, (c) => c.request(sessionWake("sc-20")));
+    await click(a, (c) => c.request(sessionWake("gc-38")));
     await host.advance(500);
     const h = a.copy.view(host.now()).header;
     expect(h.chip).toEqual({ tone: "ok", text: "connected" });
@@ -342,22 +342,22 @@ describe("a change gc refuses for the whole city reaches the header", () => {
 });
 
 describe("open terminal from a copy", () => {
-  const ATTACH = ["env", "-u", "HC_SCOPE", "-u", "HC_TERMINAL_ID", "-u", "HC_TERMINAL_SOCKET", "gc", "--city", "/scratch/city", "session", "attach", "sc-20"];
+  const ATTACH = ["env", "-u", "HC_SCOPE", "-u", "HC_TERMINAL_ID", "-u", "HC_TERMINAL_SOCKET", "gc", "--city", "/scratch/city", "session", "attach", "gc-38"];
 
   test("the city path comes from gc's city list, the id from its session list, gc's program from discovery", async () => {
     const { host, open, click, tabs, posts } = setup();
     const a = await open();
     await host.advance(3000);
     await click(a, (c) => {
-      expect(c.openTerminal("sc-20")).toBe(true);
+      expect(c.openTerminal("gc-38")).toBe(true);
     });
     await host.advance(TICK_MS);
-    // gc lists sc-20 running: no wake.
+    // gc lists gc-38 running: no wake.
     expect(posts("/wake")).toHaveLength(0);
-    expect(tabs).toEqual([{ space: "s1", name: "worker-adhoc-88210e2896/sc-20", argv: ATTACH }]);
+    expect(tabs).toEqual([{ space: "s1", name: "canary.canary-agent/gc-38", argv: ATTACH }]);
   });
 
-  test("a session gc does not list, or one on a transport without a terminal, is refused and nothing is sent", async () => {
+  test("a session gc does not list is refused and nothing is sent (gc v1.5.2 reports no transport: a listed session is always offered a terminal)", async () => {
     const { host, gc, open, click, tabs } = setup();
     const a = await open();
     await host.advance(3000);
@@ -366,19 +366,9 @@ describe("open terminal from a copy", () => {
       expect(c.openTerminal("sc-404")).toBe(false);
     });
     expect(a.copy.view(host.now()).notice).toBe("session sc-404 is not listed by gc");
-    const sessions = fixtureBody("get-v0-city-by-city-name-sessions", "ok") as { items: Record<string, unknown>[] };
-    gc.override = (req) => req.path.endsWith("/sessions")
-      ? { status: 200, body: { ...sessions, items: sessions.items.map((x) => ({ ...x, transport: "acp" })) } }
-      : undefined;
-    await click(a, (c) => c.retry({ notify: () => {}, sleep: (ms) => host.sleep(ms) }));
-    await host.advance(3000);
-    await click(a, (c) => {
-      expect(c.openTerminal("sc-20")).toBe(false);
-    });
-    expect(a.copy.view(host.now()).notice).toContain("acp");
     expect(a.copy.view(host.now()).detail).toEqual({ kind: "none" });
     expect(tabs).toHaveLength(0);
-    expect(gc.seen.slice(before).filter((r) => r.path.endsWith("/session/sc-20"))).toHaveLength(0);
+    expect(gc.seen.slice(before).filter((r) => r.path.includes("/session/sc-404"))).toHaveLength(0);
   });
 
   test("the attach command and the t key call the same method as the button", async () => {
@@ -387,15 +377,15 @@ describe("open terminal from a copy", () => {
     await host.advance(3000);
     const ui = { focusKeyboard: () => true, retry: () => {}, closeReason: () => {}, beadTitle: () => {} };
     await click(a, (c) => {
-      expect(c.runCommand("attach:scratch:sc-20", ui).result).toBe("done");
+      expect(c.runCommand("attach:scratch:gc-38", ui).result).toBe("done");
     });
     await host.advance(TICK_MS);
     expect(tabs).toHaveLength(1);
     await click(a, (c) => {
-      c.selectSession("sc-6");
+      c.selectSession("gc-28");
       expect(c.key("open-terminal", ui)).toBe(true);
     });
     await host.advance(TICK_MS);
-    expect(tabs.map((t) => t.argv.at(-1))).toEqual(["sc-20", "sc-6"]);
+    expect(tabs.map((t) => t.argv.at(-1))).toEqual(["gc-38", "gc-28"]);
   });
 });

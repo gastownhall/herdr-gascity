@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v0/city/scratch/beads/ready",
+    "query": ""
+  },
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "id": "gc-24",
+        "title": "recorder bead mxpei3b1",
+        "status": "open",
+        "issue_type": "task",
+        "priority": 2,
+        "created_at": "2026-12-15T16:37:21.03688-08:00",
+        "updated_at": "2026-12-15T16:37:21.083497-08:00",
+        "description": "recorded for the herdr-gascity contract fixtures",
+        "metadata": {
+          "gc.routed_to": "canary.canary-agent"
+        }
+      },
+      {
+        "id": "gc-45",
+        "title": "recorder bead mxpeiy6q",
+        "status": "open",
+        "issue_type": "task",
+        "priority": 2,
+        "created_at": "2026-12-15T16:38:01.062241-08:00",
+        "updated_at": "2026-12-15T16:38:01.062241-08:00",
+        "description": "recorded for the herdr-gascity contract fixtures"
+      }
+    ],
+    "total": 2
+  }
+}

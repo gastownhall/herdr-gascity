@@ -54,7 +54,7 @@ export type Command =
   /** Stores the gc program in the machine-wide settings (the installer sends it). */
   | { verb: "set-gc-bin"; gcBin: string }
   | InCity<{ verb: "session-new"; agent: string; alias: string | null }>
-  | InCity<{ verb: "wake" | "suspend" | "stop" | "pin" | "unpin"; session: string }>
+  | InCity<{ verb: "wake" | "suspend" | "stop"; session: string }>
   | InCity<{ verb: "close" | "kill" | "kill-force"; session: string; confirm: boolean }>
   | InCity<{ verb: "submit" | "interrupt" | "message"; session: string; text: string }>
   | InCity<{ verb: "answer"; session: string; requestId: string; option: string }>
@@ -64,7 +64,7 @@ export type Command =
   | InCity<{ verb: "agent-resume" | "rig-resume"; name: string }>
   | InCity<{ verb: "bead-new"; title: string; slingTo: string | null; confirm: boolean }>
   | InCity<{ verb: "sling"; bead: string; agent: string; confirm: boolean }>
-  | InCity<{ verb: "bead-close"; bead: string; reason: string; confirm: boolean }>
+  | InCity<{ verb: "bead-close"; bead: string; confirm: boolean }>
   | InCity<{ verb: "bead-reopen"; bead: string }>;
 
 /** A command that changes gc state (it names its city). */
@@ -145,8 +145,6 @@ export const GRAMMAR: Readonly<Record<string, VerbSpec>> = {
   wake: { mutating: true, args: [id("session")], summary: "wake a session (Wake)", build: (a) => ({ verb: "wake", city: at(a, 0), session: at(a, 1) }) },
   suspend: { mutating: true, args: [id("session")], summary: "suspend a session (Suspend)", build: (a) => ({ verb: "suspend", city: at(a, 0), session: at(a, 1) }) },
   stop: { mutating: true, args: [id("session")], summary: "stop a session's current turn (Stop turn)", build: (a) => ({ verb: "stop", city: at(a, 0), session: at(a, 1) }) },
-  pin: { mutating: true, args: [id("session")], summary: "pin a session awake (Pin)", build: (a) => ({ verb: "pin", city: at(a, 0), session: at(a, 1) }) },
-  unpin: { mutating: true, args: [id("session")], summary: "clear a session's pin (Unpin)", build: (a) => ({ verb: "unpin", city: at(a, 0), session: at(a, 1) }) },
   close: {
     mutating: true, args: [id("session")], confirm: true, summary: "close a session (Close…, then Close)",
     build: (a, confirm) => ({ verb: "close", city: at(a, 0), session: at(a, 1), confirm }),
@@ -211,8 +209,8 @@ export const GRAMMAR: Readonly<Record<string, VerbSpec>> = {
     build: (a, confirm) => ({ verb: "sling", city: at(a, 0), bead: at(a, 1), agent: at(a, 2), confirm }),
   },
   "bead-close": {
-    mutating: true, args: [id("bead"), text("reason")], confirm: true, summary: "close a bead with a reason, which may be empty (Close…, then Close bead)",
-    build: (a, confirm) => ({ verb: "bead-close", city: at(a, 0), bead: at(a, 1), reason: at(a, 2), confirm }),
+    mutating: true, args: [id("bead")], confirm: true, summary: "close a bead (Close…, then Close)",
+    build: (a, confirm) => ({ verb: "bead-close", city: at(a, 0), bead: at(a, 1), confirm }),
   },
   "bead-reopen": {
     mutating: true, args: [id("bead")], summary: "reopen a closed bead (Reopen)",
@@ -332,8 +330,6 @@ export function formatCommand(c: Command, nonce: string | null = null): string {
       case "wake":
       case "suspend":
       case "stop":
-      case "pin":
-      case "unpin":
       case "attach":
         return [c.verb, c.city, c.session];
       case "bead-reopen":
@@ -361,7 +357,7 @@ export function formatCommand(c: Command, nonce: string | null = null): string {
       case "sling":
         return [c.verb, c.city, c.bead, c.agent, ...confirmed(c)];
       case "bead-close":
-        return [c.verb, c.city, c.bead, c.reason, ...confirmed(c)];
+        return [c.verb, c.city, c.bead, ...confirmed(c)];
     }
   })();
   const [verb, ...args] = parts;

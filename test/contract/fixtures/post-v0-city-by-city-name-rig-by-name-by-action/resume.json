@@ -1,13 +1,13 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v0/city/scratch/rig/frontend/resume",
+    "path": "/v0/city/scratch/rig/scratch-rig/resume",
     "query": ""
   },
   "status": 200,
   "body": {
     "status": "ok",
     "action": "resume",
-    "rig": "frontend"
+    "rig": "scratch-rig"
   }
 }

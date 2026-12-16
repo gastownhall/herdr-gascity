@@ -3,7 +3,7 @@
 // unreadable rows and cards; stale data greyed, never hidden), and the
 // selected bead's detail. Clicking a card opens its detail; clicking the
 // selected card or Close closes it. The work actions: + New bead (the form),
-// and on the open bead Sling… (pick an agent) and Close… (with a reason), or
+// and on the open bead Sling… (pick an agent) and Close… (asks first), or
 // Reopen for a closed bead; an action under way on it shows as waiting.
 
 import { div } from "gpui-kit";
@@ -74,7 +74,7 @@ function beadActions(m: Extract<BeadDetailModel, { kind: "bead" }>, activity: Ac
     ? [one("reopen", "Reopen", isBusy(activity, work.beadReopen(m.ref)), (cx) => actions.reopenBead(cx))]
     : [
       one("sling", "Sling", isBusy(activity, work.beadSling(m.ref, "")), (cx) => actions.requestSling(cx)),
-      one("close", "Close", isBusy(activity, work.beadClose(m.ref, "")), (cx) => actions.requestCloseBead(cx)),
+      one("close", "Close", isBusy(activity, work.beadClose(m.ref)), (cx) => actions.requestCloseBead(cx)),
     ];
   return h_flex().id("gascity-bead-actions").gap(8).children(buttons);
 }

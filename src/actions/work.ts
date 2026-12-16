@@ -98,9 +98,8 @@ export function beadSling(id: string, agent: string): ActionSpec {
   };
 }
 
-/** Closes a bead with `reason` as its close reason (blank: none). Asks first. */
-export function beadClose(id: string, reason: string): ActionSpec {
-  const why = reason.trim();
+/** Closes a bead. Asks first. gc's close takes no reason. */
+export function beadClose(id: string): ActionSpec {
   return {
     kind: "bead.close",
     verb: "Close",
@@ -109,11 +108,11 @@ export function beadClose(id: string, reason: string): ActionSpec {
     idempotent: OPERATIONS["post-v0-city-by-city-name-bead-by-id-close"].idempotencyKey,
     confirm: {
       question: `Close bead ${id}?`,
-      detail: why === "" ? "gc closes the bead, with no reason. Reopen brings it back." : `gc closes the bead with the reason "${why}". Reopen brings it back.`,
+      detail: "gc closes the bead. Reopen brings it back.",
     },
     refresh: MOVED,
     send: async (c, city) => {
-      const r = why === "" ? await ops.closeBead(c, city, id) : await ops.closeBead(c, city, id, { reason: why });
+      const r = await ops.closeBead(c, city, id);
       return r.ok ? ok({ kind: "done" as const, detail: statusDetail(r.value) }) : r;
     },
   };

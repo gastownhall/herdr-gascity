@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v0/city/scratch/agent/frontend/builder/suspend",
+    "path": "/v0/city/scratch/agent/scratch-rig/canary.canary-agent/suspend",
     "query": ""
   },
   "status": 200,

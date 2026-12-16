@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v0/city/scratch/events",
+    "query": "limit=100&type=request.failed"
+  },
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "seq": 202,
+        "type": "request.failed",
+        "ts": "2026-12-15T16:38:04.119332-08:00",
+        "actor": "api",
+        "payload": {
+          "request_id": "req-702fd3c39a7d0a2e228e748c",
+          "operation": "session.create",
+          "error_code": "create_failed",
+          "error_message": "session alias already exists: \"canary.rec-mxpeiy6q\" already belongs to gc-48"
+        }
+      },
+      {
+        "seq": 97,
+        "type": "request.failed",
+        "ts": "2026-12-15T16:37:23.111643-08:00",
+        "actor": "api",
+        "payload": {
+          "request_id": "req-a4436e48b4081e493bdc6221",
+          "operation": "session.create",
+          "error_code": "create_failed",
+          "error_message": "session alias already exists: \"canary.rec-mxpei3b1\" already belongs to gc-28"
+        }
+      }
+    ],
+    "total": 2
+  }
+}

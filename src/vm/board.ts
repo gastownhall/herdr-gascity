@@ -1,6 +1,7 @@
 // The work board's view-model, pure over one city snapshot:
-//   - Ready and In progress are gc's bounded /work/ready columns in gc's own
-//     order; gc's work list has no total, so a full page says "N+";
+//   - Ready is gc's ready list in gc's own order, In progress is gc's newest
+//     in-progress beads; both are cut to BOARD_LIMIT work beads (sync/workQueries.ts),
+//     and a column with more says "N+";
 //   - Recently closed lists the closes the store saw in events, newest close
 //     (event seq) first, then, under an "earlier (by creation time)"
 //     divider, the one-time seed: gc has no close time, so the seed is in
@@ -8,8 +9,8 @@
 //     is back in Ready or In progress (reopened) is not listed as closed. At
 //     most MAX_CLOSED_RECENT in all;
 //   - infrastructure beads (ops.ts INFRASTRUCTURE_BEAD_TYPES) are hidden in
-//     every column and counted (the store already keeps them out of the
-//     closes it learns from events, and counts them);
+//     every column and counted (the store keeps them out of every list it
+//     builds, and counts the ones it saw);
 //   - each column says how old its data is, keeps stale data with the error
 //     above it, and lists entries gc sent that cannot be read;
 //   - the selected bead's detail: the card's facts at once, the description
@@ -21,15 +22,14 @@ import { INFRASTRUCTURE_BEAD_TYPES } from "../gc/ops.ts";
 import type * as T from "../gc/types.gen.ts";
 import { intervalOf } from "../sync/scheduler.ts";
 import { freshness, type Freshness } from "../sync/staleness.ts";
-import { BOARD_LIMIT, MAX_CLOSED_RECENT, domainFreshness, type CitySnapshot, type Slot, type WorkList } from "../sync/store.ts";
+import { domainFreshness, type CitySnapshot, type Slot } from "../sync/store.ts";
+import { MAX_CLOSED_RECENT, type ScopeError, type WorkList } from "../sync/workQueries.ts";
 import { errorText } from "./errorText.ts";
 import { regionModel, type RegionModel } from "./region.ts";
 import { cleanLine, cleanText } from "./sanitize.ts";
 
-/** The bead fields a card reads: common to gc's ReadyBead and Bead. */
-type BeadLike = Pick<T.ReadyBead, "id" | "title" | "status" | "issue_type" | "priority" | "assignee" | "labels" | "created_at" | "updated_at" | "close_reason"> & {
-  is_blocked?: boolean | undefined;
-};
+/** The bead fields a card reads. */
+type BeadLike = Pick<T.Bead, "id" | "title" | "status" | "issue_type" | "priority" | "assignee" | "labels" | "created_at" | "updated_at" | "is_blocked" | "metadata">;
 
 /** One bead on the board. */
 export interface BeadCard {
@@ -106,8 +106,6 @@ export interface BoardInput {
 
 export const EARLIER_DIVIDER = "earlier (by creation time)";
 
-const INFRASTRUCTURE: ReadonlySet<string> = new Set(INFRASTRUCTURE_BEAD_TYPES);
-
 const STATES: Readonly<Record<string, string>> = { open: "open", in_progress: "in progress", blocked: "blocked", closed: "closed" };
 
 /** A bead's status in words; one this version does not know is shown as gc sent it and reported. */
@@ -123,12 +121,18 @@ function optional(v: string | undefined): string | null {
   return v === undefined || v.trim() === "" ? null : cleanLine(v);
 }
 
-function priorityText(p: number | undefined): string | null {
-  return p === undefined ? null : `P${p}`;
+/** gc keeps a bead's close reason in its metadata (`close_reason`), whoever closed it. */
+function closeReasonOf(b: Pick<T.Bead, "metadata">): string | null {
+  return optional(b.metadata?.["close_reason"]);
 }
 
-function isInfrastructure(b: { issue_type: string }): boolean {
-  return INFRASTRUCTURE.has(b.issue_type);
+/** One line per rig (or the city) whose beads could not be read; the other scopes' beads are still listed. */
+function scopeBanners(errors: readonly ScopeError[]): string[] {
+  return errors.map((e) => `${cleanLine(e.scope)}: not read (${errorText(e.error)})`);
+}
+
+function priorityText(p: number | undefined): string | null {
+  return p === undefined ? null : `P${p}`;
 }
 
 function unreadableRows(list: readonly Unreadable[]): string[] {
@@ -144,7 +148,7 @@ function closedFreshness(s: CitySnapshot, now: number): Freshness {
 export function boardModel(input: BoardInput): BoardModel {
   const { snapshot: s, now, selected } = input;
   const drift = new Set<string>();
-  let hidden = s.closed.hidden;
+  const hidden = s.closed.hidden + [s.ready, s.inProgress].reduce((n, slot) => n + (slot.value?.hidden ?? 0), 0);
 
   const card = (b: BeadLike): BeadCard => {
     const state = beadState(b.status, b.is_blocked);
@@ -160,26 +164,19 @@ export function boardModel(input: BoardInput): BoardModel {
       selected: b.id === selected,
     };
   };
-  const closedCard = (b: BeadLike): ClosedCard => ({ ...card(b), closeReason: optional(b.close_reason) });
-  const shown = <B extends { issue_type: string }>(items: readonly B[]): B[] => {
-    const kept = items.filter((b) => !isInfrastructure(b));
-    hidden += items.length - kept.length;
-    return kept;
-  };
+  const closedCard = (b: BeadLike): ClosedCard => ({ ...card(b), closeReason: closeReasonOf(b) });
 
   const column = (slot: Slot<WorkList>, title: string, name: string, empty: string, f: Freshness): WorkColumn => {
     const region = regionModel([[name, f]]);
-    const cards = shown(slot.value?.items ?? []).map(card);
+    const cards = (slot.value?.items ?? []).map(card);
     const unreadable = unreadableRows(slot.value?.unreadable ?? []);
-    const read = slot.value?.items.length ?? 0;
-    const rows = read + unreadable.length;
     return {
       title,
-      count: rows >= BOARD_LIMIT ? `${rows}+` : `${cards.length}`,
+      count: slot.value?.more ? `${cards.length}+` : `${cards.length}`,
       region,
       empty: region.kind === "ok" && cards.length === 0 && unreadable.length === 0 ? empty : null,
       unreadable,
-      banners: [],
+      banners: scopeBanners(slot.value?.scopeErrors ?? []),
       cards,
     };
   };
@@ -195,13 +192,13 @@ export function boardModel(input: BoardInput): BoardModel {
     const cur = latest.get(c.bead.id);
     if (!cur || c.seq > cur.seq) latest.set(c.bead.id, c);
   }
-  const recent = shown([...latest.values()].map((c) => ({ ...c.bead, seq: c.seq })))
+  const recent = [...latest.values()].map((c) => ({ ...c.bead, seq: c.seq }))
     .filter((b) => !open.has(b.id))
     .sort((a, b) => b.seq - a.seq)
     .slice(0, MAX_CLOSED_RECENT)
     .map((b): RecentCard => ({ ...closedCard(b), seq: b.seq }));
   const listed = new Set([...latest.keys()]);
-  const earlier = shown(s.closed.seed.value?.items ?? [])
+  const earlier = (s.closed.seed.value?.items ?? [])
     .filter((b) => !listed.has(b.id) && !open.has(b.id))
     .slice(0, MAX_CLOSED_RECENT - recent.length)
     .map(closedCard);
@@ -213,7 +210,7 @@ export function boardModel(input: BoardInput): BoardModel {
     region: closedRegion,
     empty: closedRegion.kind === "ok" && recent.length + earlier.length === 0 && closedUnreadable.length === 0 ? "nothing closed yet" : null,
     unreadable: closedUnreadable,
-    banners: s.closed.incomplete ? ["may be incomplete: some closes were not fetched"] : [],
+    banners: [...(s.closed.incomplete ? ["may be incomplete: some closes were not fetched"] : []), ...scopeBanners(s.closed.seed.value?.scopeErrors ?? [])],
     recent,
     earlier,
     divider: EARLIER_DIVIDER,
@@ -221,7 +218,7 @@ export function boardModel(input: BoardInput): BoardModel {
   };
 
   return {
-    filter: `hiding infrastructure beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")})`,
+    filter: `hiding gc bookkeeping beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")}, order runs, workflow steps)`,
     hidden,
     ready,
     inProgress,
@@ -314,7 +311,7 @@ export function beadDetailModel(input: BoardInput): BeadDetailModel {
     title: cleanLine(source.title),
     state,
     facts: detailFacts(source, state),
-    closeReason: optional(source.close_reason),
+    closeReason: closeReasonOf(source),
     description,
     descriptionNote,
     region: regionModel([["bead", f]]),

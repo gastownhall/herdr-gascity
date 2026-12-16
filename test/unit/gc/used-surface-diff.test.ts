@@ -98,10 +98,10 @@ describe("breaking changes to what the mod uses", () => {
 
   test("a response field's type changed", () => {
     const upstream = drifted((s) => {
-      prop(s, "SessionProgramStatus", "progress").type = "string";
+      prop(s, "RigResponse", "agent_count").type = "string";
     });
     expect(breaking(diffUsedSurface(pinned, upstream, used)).map((f) => [f.where, f.change])).toEqual([
-      ["SessionProgramStatus.progress", "type changed: integer -> string"],
+      ["RigResponse.agent_count", "type changed: integer -> string"],
     ]);
   });
 
@@ -116,20 +116,20 @@ describe("breaking changes to what the mod uses", () => {
 
   test("a request model gains a required field the mod does not send", () => {
     const upstream = drifted((s) => {
-      const m = schema(s, "BeadCloseBody");
+      const m = schema(s, "SessionMessageInputBody");
       m.properties!["closed_by"] = { type: "string" };
       m.required = ["closed_by"];
     });
     expect(breaking(diffUsedSurface(pinned, upstream, used))).toEqual([
-      { level: "breaking", where: "BeadCloseBody.closed_by", via: "post-v0-city-by-city-name-bead-by-id-close", change: "new required request field the mod does not send" },
+      { level: "breaking", where: "SessionMessageInputBody.closed_by", via: "send-session-message", change: "new required request field the mod does not send" },
     ]);
   });
 
   test("a request field the mod sends removed", () => {
     const upstream = drifted((s) => {
-      delete schema(s, "BeadCloseBody").properties!["reason"];
+      delete schema(s, "SessionMessageInputBody").properties!["message"];
     });
-    expect(breaking(diffUsedSurface(pinned, upstream, used)).map((f) => [f.where, f.change])).toEqual([["BeadCloseBody.reason", "removed"]]);
+    expect(breaking(diffUsedSurface(pinned, upstream, used)).map((f) => [f.where, f.change])).toEqual([["SessionMessageInputBody.message", "removed"]]);
   });
 
   test("a request enum loses a value the mod may send", () => {
@@ -191,14 +191,14 @@ describe("breaking changes to what the mod uses", () => {
 describe("compatible changes are reported but do not fail", () => {
   test("a new value in a response enum decodes as unrecognized", () => {
     const upstream = drifted((s) => {
-      const state = prop(s, "SessionProgramStatus", "state");
+      const state = prop(s, "RequestFailedPayload", "operation");
       const target = state.$ref ? schema(s, state.$ref.split("/").pop()!) : state;
-      target.enum = [...(target.enum as string[]), "hibernating"];
+      target.enum = [...(target.enum as string[]), "session.fork"];
     });
     const findings = diffUsedSurface(pinned, upstream, used);
     expect(breaking(findings)).toEqual([]);
     expect(compatible(findings).map((f) => [f.where, f.change])).toEqual([
-      ["SessionProgramStatus.state", 'new enum values (decoded as unrecognized): "hibernating"'],
+      ["RequestFailedPayload.operation", 'new enum values (decoded as unrecognized): "session.fork"'],
     ]);
   });
 
@@ -297,14 +297,11 @@ describe("value constraints on what the mod sends", () => {
 
   test("a new or changed pattern is breaking, a dropped one compatible", () => {
     expect(changes(drifted((s) => {
-      prop(s, "BeadCloseBody", "reason").pattern = "^[a-z ]*$";
-    }))).toEqual([["breaking", "BeadCloseBody.reason", 'pattern changed: none -> "^[a-z ]*$"']]);
+      prop(s, "SessionMessageInputBody", "message").pattern = "^[a-z ]*$";
+    }))).toEqual([["breaking", "SessionMessageInputBody.message", 'pattern changed: "\\\\S" -> "^[a-z ]*$"']]);
     expect(changes(drifted((s) => {
-      param(s, "get-request-outcome", "after_seq").schema!.pattern = "^[1-9][0-9]*$";
-    }))).toEqual([["breaking", "get-request-outcome query after_seq", 'pattern changed: "^[0-9]+$" -> "^[1-9][0-9]*$"']]);
-    expect(changes(drifted((s) => {
-      delete param(s, "get-request-outcome", "after_seq").schema!.pattern;
-    }))).toEqual([["compatible", "get-request-outcome query after_seq", 'pattern changed: "^[0-9]+$" -> none']]);
+      delete prop(s, "SessionMessageInputBody", "message").pattern;
+    }))).toEqual([["compatible", "SessionMessageInputBody.message", 'pattern changed: "\\\\S" -> none']]);
   });
 
   test("constraints on what gc sends are not the mod's to check", () => {
@@ -316,20 +313,20 @@ describe("value constraints on what the mod sends", () => {
 
   test("a query parameter serialized differently is breaking", () => {
     expect(changes(drifted((s) => {
-      param(s, "get-v0-city-by-city-name-work-ready", "exclude_label").explode = false;
+      param(s, "get-v0-city-by-city-name-beads", "label").explode = true;
     }))).toEqual([[
-      "breaking", "get-v0-city-by-city-name-work-ready query exclude_label", "serialization changed: style=form explode=true -> style=form explode=false",
+      "breaking", "get-v0-city-by-city-name-beads query label", "serialization changed: style=form explode=false -> style=form explode=true",
     ]]);
     expect(changes(drifted((s) => {
-      param(s, "get-v0-city-by-city-name-work-ready", "exclude_label").style = "pipeDelimited";
+      param(s, "get-v0-city-by-city-name-beads", "label").style = "pipeDelimited";
     }))).toEqual([[
-      "breaking", "get-v0-city-by-city-name-work-ready query exclude_label", "serialization changed: style=form explode=true -> style=pipeDelimited explode=true",
+      "breaking", "get-v0-city-by-city-name-beads query label", "serialization changed: style=form explode=false -> style=pipeDelimited explode=false",
     ]]);
   });
 
   test("spelling out a default is no change", () => {
     expect(changes(drifted((s) => {
-      param(s, "get-v0-city-by-city-name-work-ready", "exclude_label").style = "form";
+      param(s, "get-v0-city-by-city-name-beads", "label").style = "form";
     }))).toEqual([]);
   });
 });

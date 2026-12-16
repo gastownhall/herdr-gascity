@@ -31,10 +31,10 @@ import { FakeGc, FakeHost, fixtureBody, type FakeReply, type Owner } from "../sy
 
 const API = "http://127.0.0.1:8372";
 const CITY = "scratch";
-const SESSION_PATH = "/v0/city/scratch/session/sc-20";
+const SESSION_PATH = "/v0/city/scratch/session/gc-38";
 const WAKE_PATH = `${SESSION_PATH}/wake`;
-const BINDING: TerminalBinding = { kind: "attach-tab", target: { gcBin: "gc", cityPath: "/scratch/city", sessionId: "sc-20" }, noStart: false };
-const ARGV = [...HC_SCRUB, "gc", "--city", "/scratch/city", "session", "attach", "sc-20"];
+const BINDING: TerminalBinding = { kind: "attach-tab", target: { gcBin: "gc", cityPath: "/scratch/city", sessionId: "gc-38" }, noStart: false };
+const ARGV = [...HC_SCRUB, "gc", "--city", "/scratch/city", "session", "attach", "gc-38"];
 
 type Raw = { spaces: unknown; panes: unknown; terminals: unknown };
 
@@ -111,7 +111,7 @@ afterEach(() => {
 });
 
 /**
- * gc with session sc-20 running or not: `running` is read at each GET of the
+ * gc with session gc-38 running or not: `running` is read at each GET of the
  * session; `state` (default active/asleep) overrides gc's lifecycle state;
  * while `hold.gets` is set, GETs of the session are held open (FakeGc.release).
  */
@@ -151,7 +151,7 @@ function setup(fixture: string, running: () => boolean, state: () => string | nu
     live.push(copy);
     return copy;
   };
-  const spec = (binding = BINDING): ActionSpec => openTerminal(binding, "worker/sc-20", { host: terminals, clock: host });
+  const spec = (binding = BINDING): ActionSpec => openTerminal(binding, "worker/gc-38", { host: terminals, clock: host });
   const act = async (c: Copy, s: ActionSpec = spec()): Promise<number> => {
     let id = -1;
     await host.run(c.owner, () => {
@@ -184,12 +184,12 @@ describe("wake first: no gc runtime is started under a herdr terminal", () => {
     await t.host.advance(TICK_MS);
     expect(t.posts()).toHaveLength(0);
     expect(t.sessionGets()).toHaveLength(1);
-    expect(t.terminals.opened).toEqual([{ space: "s1", name: "worker/sc-20", argv: ARGV }]);
+    expect(t.terminals.opened).toEqual([{ space: "s1", name: "worker/gc-38", argv: ARGV }]);
     expect(t.terminals.openedBy).toEqual(["copy-1"]);
     expect(t.entry(a, id).state.kind).toBe("watching");
   });
 
-  test("an asleep session: wake (with its Idempotency-Key), poll at 0.5 s, 1 s, then every 2 s, open the tab once gc says running", async () => {
+  test("an asleep session: wake (no Idempotency-Key: gc takes none), poll at 0.5 s, 1 s, then every 2 s, open the tab once gc says running", async () => {
     let polls = 0;
     const t = setup("no-attach", () => ++polls >= 4);
     const a = await t.open();
@@ -197,9 +197,9 @@ describe("wake first: no gc runtime is started under a herdr terminal", () => {
     const id = await t.act(a);
     await t.host.advance(TICK_MS);
     expect(t.posts()).toHaveLength(1);
-    expect(t.posts()[0]?.init.headers["Idempotency-Key"]).toBe("key-1");
+    expect(t.posts()[0]?.init.headers["Idempotency-Key"]).toBeUndefined();
     expect(t.terminals.opened).toHaveLength(0);
-    expect(t.row(a, id)?.detail).toContain("waiting for gc to report session sc-20 running");
+    expect(t.row(a, id)?.detail).toContain("waiting for gc to report session gc-38 running");
     await t.host.advance(3500);
     // One GET before the wake, then polls at +0.5 s, +1.5 s and +3.5 s: the last one says running.
     expect(t.sessionGets().map((r) => r.at - woke)).toEqual([0, 500, 1500, 3500]);
@@ -217,8 +217,8 @@ describe("wake first: no gc runtime is started under a herdr terminal", () => {
     const id = await t.act(a);
     await t.host.advance(5000);
     const s = t.entry(a, id).state;
-    expect(s).toMatchObject({ kind: "failed", error: { kind: "attach-not-started", sessionId: "sc-20", reason: "wake-refused" } });
-    expect(s.kind === "failed" && s.error.kind === "attach-not-started" && s.error.detail).toContain("session sc-76 is closed");
+    expect(s).toMatchObject({ kind: "failed", error: { kind: "attach-not-started", sessionId: "gc-38", reason: "wake-refused" } });
+    expect(s.kind === "failed" && s.error.kind === "attach-not-started" && s.error.detail).toContain("session gc-48 is closed");
     expect(t.terminals.opened).toHaveLength(0);
     expect(t.sessionGets()).toHaveLength(1);
     expect(t.row(a, id)?.tone).toBe("failed");
@@ -469,7 +469,7 @@ describe("confirmed through terminals()", () => {
     expect(t.entry(a, id).state.kind).toBe("watching");
     await t.host.advance(2000);
     expect(t.entry(a, id).state).toMatchObject({ kind: "done", wrote: false });
-    expect(t.row(a, id)).toMatchObject({ tone: "done", title: "Open terminal · session sc-20" });
+    expect(t.row(a, id)).toMatchObject({ tone: "done", title: "Open terminal · session gc-38" });
     expect(t.row(a, id)?.detail).toStartWith("opened");
   });
 
@@ -543,7 +543,7 @@ describe("the activity log", () => {
     const a = await t.open();
     const id = await t.act(a);
     await t.host.advance(TICK_MS);
-    expect(t.row(a, id)).toMatchObject({ title: "Open terminal · session sc-20", tone: "pending" });
+    expect(t.row(a, id)).toMatchObject({ title: "Open terminal · session gc-38", tone: "pending" });
     up = true;
     await t.host.advance(1000);
     expect(t.row(a, id)?.detail).toContain("tab opened");
@@ -556,7 +556,7 @@ describe("the activity log", () => {
     await t.act(a);
     await t.host.advance(TICK_MS);
     const model = activityModel(a.sub.activity(), a.sub.snapshot(), t.host.now());
-    expect(model.busy.has("session.attach|session:sc-20")).toBe(true);
+    expect(model.busy.has("session.attach|session:gc-38")).toBe(true);
   });
 
   test("herdr refuses the tab: failed with herdr's reason, nothing watched", async () => {

@@ -1,6 +1,6 @@
-// Session actions: start, wake, suspend, stop the turn, close, kill, pin,
-// unpin, send input, send a message, answer a pending prompt. Each is one
-// gc API call (ops.ts) with its Idempotency-Key where gc declares one. The
+// Session actions: start, wake, suspend, stop the turn, close, kill, send
+// input, send a message, answer a pending prompt. Each is one gc API call
+// (ops.ts) with its Idempotency-Key where gc declares one (none of these). The
 // prompt answer's verb is one of gc's own options, passed through as gc
 // listed it.
 
@@ -10,7 +10,7 @@ import type * as T from "../gc/types.gen.ts";
 import { ok } from "../result.ts";
 import type { Domain } from "../sync/invalidate.ts";
 import type { ActionKind, ActionSpec, Confirmation, Sent } from "./activity.ts";
-import { accepted, sessionDetail, statusDetail } from "./answers.ts";
+import { accepted, statusDetail } from "./answers.ts";
 
 /** Lifecycle changes show in the session list and in the agents' roll-up. */
 const LIFECYCLE: readonly Domain[] = ["sessions", "agents"];
@@ -51,26 +51,26 @@ export function sessionNew(agent: string, alias: string | null): ActionSpec {
     idempotent: OPERATIONS["create-session"].idempotencyKey,
     confirm: null,
     refresh: LIFECYCLE,
-    send: (c, city, key) => then(ops.createSession(c, city, body, key), accepted),
+    send: (c, city) => then(ops.createSession(c, city, body), (b) => accepted(b, "session.create")),
   };
 }
 
 /** Asks the controller to start the session. */
 export function sessionWake(id: string): ActionSpec {
   return spec("session.wake", "Wake", id, "post-v0-city-by-city-name-session-by-id-wake", LIFECYCLE, null,
-    (c, city, key) => then(ops.wakeSession(c, city, id, key), (b) => ({ kind: "done", detail: statusDetail(b) })));
+    (c, city) => then(ops.wakeSession(c, city, id), (b) => ({ kind: "done", detail: statusDetail(b) })));
 }
 
 /** Suspends the session. */
 export function sessionSuspend(id: string): ActionSpec {
   return spec("session.suspend", "Suspend", id, "post-v0-city-by-city-name-session-by-id-suspend", LIFECYCLE, null,
-    (c, city, key) => then(ops.suspendSession(c, city, id, key), (b) => ({ kind: "done", detail: statusDetail(b) })));
+    (c, city) => then(ops.suspendSession(c, city, id), (b) => ({ kind: "done", detail: statusDetail(b) })));
 }
 
 /** Stops the current turn; the session keeps running. */
 export function sessionStop(id: string): ActionSpec {
   return spec("session.stop", "Stop turn", id, "post-v0-city-by-city-name-session-by-id-stop", LIFECYCLE, null,
-    (c, city, key) => then(ops.stopSession(c, city, id, key), (b) => ({ kind: "done", detail: statusDetail(b) })));
+    (c, city) => then(ops.stopSession(c, city, id), (b) => ({ kind: "done", detail: statusDetail(b) })));
 }
 
 /** Ends the session permanently. */
@@ -78,7 +78,7 @@ export function sessionClose(id: string): ActionSpec {
   return spec("session.close", "Close", id, "post-v0-city-by-city-name-session-by-id-close", LIFECYCLE, {
     question: `Close session ${id}?`,
     detail: "gc ends the session permanently: it stops its runtime and closes its session bead. A closed session cannot be woken again.",
-  }, (c, city, key) => then(ops.closeSession(c, city, id, key), (b) => ({ kind: "done", detail: statusDetail(b) })));
+  }, (c, city) => then(ops.closeSession(c, city, id), (b) => ({ kind: "done", detail: statusDetail(b) })));
 }
 
 /** Kills the session's runtime; `force` also past live background subagents or a hung runtime lease. */
@@ -93,54 +93,28 @@ export function sessionKill(id: string, force: boolean): ActionSpec {
       detail: "gc kills its runtime now, without waiting for the current turn. Its work is kept and the session is left asleep.",
     };
   return spec(force ? "session.kill-force" : "session.kill", force ? "Force kill" : "Kill", id, "post-v0-city-by-city-name-session-by-id-kill",
-    LIFECYCLE, confirm, (c, city, key) => {
-      const answer = force ? ops.killSession(c, city, id, key, { force: true }) : ops.killSession(c, city, id, key);
+    LIFECYCLE, confirm, (c, city) => {
+      const answer = force ? ops.killSession(c, city, id, { force: true }) : ops.killSession(c, city, id);
       return then(answer, (b) => ({ kind: "done", detail: statusDetail(b) }));
     });
-}
-
-/** Pins the session awake. gc declares no Idempotency-Key here. */
-export function sessionPin(id: string): ActionSpec {
-  return spec("session.pin", "Pin", id, "post-v0-city-by-city-name-session-by-id-pin", LIFECYCLE, null,
-    (c, city) => then(ops.pinSession(c, city, id), (s) => ({ kind: "done", detail: sessionDetail(s) })));
-}
-
-/**
- * Keep-awake's pin of a session whose pane is open (sync/keepAwake.ts). It
- * refetches nothing: the pane has just read the session, and its wake reasons
- * cost gc a runtime probe.
- */
-export function keepAwakePin(id: string): ActionSpec {
-  return { ...sessionPin(id), kind: "session.keep-awake", verb: "Keep awake", refresh: [], refreshesDetail: false };
-}
-
-/** Keep-awake's unpin of a session it pinned, once no pane of it is open. Refetches nothing. */
-export function keepAwakeUnpin(id: string): ActionSpec {
-  return { ...sessionUnpin(id), kind: "session.keep-awake-release", verb: "Release keep-awake", refresh: [], refreshesDetail: false };
-}
-
-/** Clears the session's pin. gc declares no Idempotency-Key here. */
-export function sessionUnpin(id: string): ActionSpec {
-  return spec("session.unpin", "Unpin", id, "post-v0-city-by-city-name-session-by-id-unpin", LIFECYCLE, null,
-    (c, city) => then(ops.unpinSession(c, city, id), (s) => ({ kind: "done", detail: sessionDetail(s) })));
 }
 
 /** Sends input to the session (202; the outcome says delivered or queued). */
 export function sessionSubmit(id: string, message: string, intent: "default" | "interrupt_now"): ActionSpec {
   const interrupt = intent === "interrupt_now";
   return spec(interrupt ? "session.interrupt" : "session.submit", interrupt ? "Interrupt and send" : "Send", id, "submit-session", INPUT, null,
-    (c, city, key) => then(ops.submitSession(c, city, id, { message, intent }, key), accepted));
+    (c, city) => then(ops.submitSession(c, city, id, { message, intent }), (b) => accepted(b, "session.submit")));
 }
 
 /** Sends a message to the session (202; gc queues it while the session is held or not running). */
 export function sessionMessage(id: string, message: string): ActionSpec {
   return spec("session.message", "Send as message", id, "send-session-message", INPUT, null,
-    (c, city, key) => then(ops.sendSessionMessage(c, city, id, { message }, key), accepted));
+    (c, city) => then(ops.sendSessionMessage(c, city, id, { message }), (b) => accepted(b, "session.message")));
 }
 
 /** Answers the session's pending prompt `requestId` with one of gc's options. */
 export function sessionRespond(id: string, requestId: string, option: string): ActionSpec {
   return spec("session.respond", option, id, "respond-session", ANSWER, null,
-    (c, city, key) => then(ops.respondSession(c, city, id, { action: option, request_id: requestId }, key),
+    (c, city) => then(ops.respondSession(c, city, id, { action: option, request_id: requestId }),
       (b) => ({ kind: "done", detail: statusDetail(b) })));
 }

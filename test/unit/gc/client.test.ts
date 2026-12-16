@@ -74,16 +74,14 @@ describe("loopback only", () => {
 });
 
 describe("request building", () => {
-  test("a read: GET, encoded path params, exploded array query, no CSRF or idempotency header, no body", async () => {
-    const { c, calls } = client([json(200, { items: [] })]);
-    await c.call("get-v0-city-by-city-name-work-ready", {
+  test("a read: GET, encoded path params and query, undefined query values left out, no CSRF or idempotency header, no body", async () => {
+    const { c, calls } = client([json(200, { items: [], total: 0 })]);
+    await c.call("get-v0-city-by-city-name-beads", {
       path: { cityName: "my city" },
-      query: { limit: 50, status: "in_progress", exclude_type: ["session", "message"], assignee: undefined },
+      query: { limit: 50, status: "in_progress", cursor: "v1:a b", assignee: undefined },
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe(
-      "http://127.0.0.1:8372/v0/city/my%20city/work/ready?limit=50&status=in_progress&exclude_type=session&exclude_type=message",
-    );
+    expect(calls[0]!.url).toBe("http://127.0.0.1:8372/v0/city/my%20city/beads?limit=50&status=in_progress&cursor=v1%3Aa%20b");
     expect(calls[0]!.init).toEqual({ method: "GET", headers: { Accept: "application/json, application/problem+json" } });
   });
 
@@ -98,10 +96,10 @@ describe("request building", () => {
   });
 
   test("Idempotency-Key is sent on an operation that declares it", async () => {
-    const { c, calls } = client([OK]);
-    await c.call("post-v0-city-by-city-name-session-by-id-wake", { path: { cityName: "c", id: "s-1" }, idempotencyKey: "k-1" });
+    const { c, calls } = client([json(201, { id: "fe-1", title: "t", status: "open", issue_type: "task", created_at: "2026-12-10T00:00:00Z" })]);
+    await c.call("create-bead", { path: { cityName: "c" }, body: { title: "t" }, idempotencyKey: "k-1" });
     expect(calls[0]!.init.headers).toEqual({
-      Accept: "application/json, application/problem+json", "X-GC-Request": X_GC_REQUEST, "Idempotency-Key": "k-1",
+      Accept: "application/json, application/problem+json", "Content-Type": "application/json", "X-GC-Request": X_GC_REQUEST, "Idempotency-Key": "k-1",
     });
   });
 
@@ -155,13 +153,13 @@ describe("responses", () => {
 
   test("non-2xx goes through the problem mapping", async () => {
     const { c } = client([json(403, { status: 403, title: "Forbidden", detail: "csrf: X-GC-Request header required on mutation endpoints" })]);
-    const r = await c.call("post-v0-city-by-city-name-session-by-id-pin", { path: { cityName: "c", id: "s" } });
+    const r = await c.call("post-v0-city-by-city-name-session-by-id-wake", { path: { cityName: "c", id: "s" } });
     expect(r).toEqual({ ok: false, error: { kind: "csrf-rejected" } });
   });
 });
 
 describe("transport failures (herdr fetch rejections)", () => {
-  const WAKE = { path: { cityName: "c", id: "s-1" }, idempotencyKey: "k-1" } as const;
+  const WAKE = { path: { cityName: "c", id: "s-1" } } as const;
   const health = (reply: Reply) => client([reply]).c.call("get-health", { path: {} });
 
   test("connection refused -> unreachable with herdr's message", async () => {
@@ -268,7 +266,7 @@ describe("no automatic retries", () => {
   test("a failed mutation is sent exactly once", async () => {
     for (const reply of [json(503, { status: 503, title: "Service Unavailable" }), { rejects: new Error("reset") } as Reply]) {
       const { c, calls } = client([reply, OK, OK]);
-      await c.call("post-v0-city-by-city-name-session-by-id-kill", { path: { cityName: "c", id: "s" }, idempotencyKey: "k", query: { force: true } });
+      await c.call("post-v0-city-by-city-name-session-by-id-kill", { path: { cityName: "c", id: "s" }, query: { force: true } });
       expect(calls).toHaveLength(1);
     }
   });
@@ -287,7 +285,7 @@ describe("a mutation gc answered with an unreadable 2xx body is outcome-unknown,
     ["201 create-bead with an empty body", () => client([{ status: 201, body: "" }]).c
       .call("create-bead", { path: { cityName: "c" }, body: { title: "t" }, idempotencyKey: "k" })],
     ["202 create-session without request_id", () => client([json(202, { status: "accepted", event_cursor: "9" })]).c
-      .call("create-session", { path: { cityName: "c" }, body: { kind: "agent", name: "worker" }, idempotencyKey: "k" })],
+      .call("create-session", { path: { cityName: "c" }, body: { kind: "agent", name: "worker" } })],
   ];
   for (const [name, run] of cases) {
     test(name, async () => {
@@ -318,10 +316,10 @@ describe("responses must come from the same loopback origin (herdr's fetch follo
 
   test("a mutation redirected off loopback -> outcome-unknown", async () => {
     const r = await client([{ status: 200, body: "{}", finalUrl: "http://evil.example:80/x" }]).c
-      .call("post-v0-city-by-city-name-session-by-id-pin", { path: { cityName: "c", id: "s" } });
+      .call("post-v0-city-by-city-name-session-by-id-wake", { path: { cityName: "c", id: "s" } });
     expect(r).toEqual({
       ok: false,
-      error: { kind: "outcome-unknown", requestId: null, operationId: "post-v0-city-by-city-name-session-by-id-pin", cause: "redirected", issues: ["answered from http://evil.example:80/x"] },
+      error: { kind: "outcome-unknown", requestId: null, operationId: "post-v0-city-by-city-name-session-by-id-wake", cause: "redirected", issues: ["answered from http://evil.example:80/x"] },
     });
   });
 

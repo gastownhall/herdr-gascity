@@ -40,8 +40,6 @@ const EXAMPLES: Command[] = [
   { verb: "wake", city: "scratch", session: "sc-20" },
   { verb: "suspend", city: "scratch", session: "sc-20" },
   { verb: "stop", city: "scratch", session: "sc-20" },
-  { verb: "pin", city: "scratch", session: "sc-20" },
-  { verb: "unpin", city: "scratch", session: "sc-20" },
   { verb: "close", city: "scratch", session: "sc-20", confirm: false },
   { verb: "close", city: "scratch", session: "sc-20", confirm: true },
   { verb: "kill", city: "scratch", session: "sc-20", confirm: true },
@@ -59,8 +57,8 @@ const EXAMPLES: Command[] = [
   { verb: "bead-new", city: "scratch", title: "t", slingTo: "worker", confirm: false },
   { verb: "bead-new", city: "scratch", title: "t", slingTo: "worker", confirm: true },
   { verb: "sling", city: "scratch", bead: "fe-1", agent: "worker", confirm: true },
-  { verb: "bead-close", city: "scratch", bead: "fe-1", reason: "", confirm: true },
-  { verb: "bead-close", city: "scratch", bead: "fe-1", reason: "confirm", confirm: false },
+  { verb: "bead-close", city: "scratch", bead: "fe-1", confirm: true },
+  { verb: "bead-close", city: "scratch", bead: "fe-1", confirm: false },
   { verb: "bead-reopen", city: "scratch", bead: "fe-1" },
 ];
 
