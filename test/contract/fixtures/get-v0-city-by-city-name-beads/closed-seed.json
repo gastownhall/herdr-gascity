@@ -299,7 +299,7 @@
           "canonical_pool_slot": "1",
           "close_reason": "session drained: pool slot retired by reconciler",
           "closed_at": "2026-12-16T00:37:30Z",
-          "command": "sh /Users/titan/.gc/build/herdr-gascity/canary/pack/assets/canary-agent.sh",
+          "command": "sh /path/to/herdr-gascity/canary/pack/assets/canary-agent.sh",
           "continuation_epoch": "1",
           "continuation_reset_pending": "",
           "core_hash_breakdown": "{\"version\":\"v6\",\"fields\":{\"AcceptStartupDialogs\":\"e3b0c44298fc1c14\",\"Command\":\"914174f24ad341a4\",\"CopyFiles\":\"1f20bcc6f4a79621\",\"Env\":\"9d88c40702a583d3\",\"FPExtra\":\"ea0ede083a089711\",\"Lifecycle\":\"e3b0c44298fc1c14\",\"MCPServers\":\"e3b0c44298fc1c14\",\"MouseOn\":\"b1865da277ec01c2\",\"OverlayDir\":\"e3b0c44298fc1c14\",\"OverlayProviders\":\"e3b0c44298fc1c14\",\"PreStart\":\"e3b0c44298fc1c14\",\"SessionSetup\":\"e3b0c44298fc1c14\",\"SessionSetupScript\":\"e3b0c44298fc1c14\"},\"copy_files\":[{\"rel_dst\":\".gc/settings.json\",\"src\":\"/scratch/city/.gc/settings.json\",\"probed\":false}]}",
