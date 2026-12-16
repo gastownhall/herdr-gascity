@@ -333,8 +333,12 @@ export class FakeGc {
     }
     const session = /\/session\/([^/]+)$/.exec(p);
     if (session) {
+      // The session as the recorded list shows it (gc-38 runs, gc-28 is starting, gc-13 is suspended); any other id as the recorded peek.
+      const id = decodeURIComponent(session[1] ?? "");
+      const row = (fixtureBody("get-v0-city-by-city-name-sessions", "ok") as { items: { id: string }[] }).items.find((x) => x.id === id);
+      if (row) return { status: 200, body: row };
       const body = fixtureBody("get-v0-city-by-city-name-session-by-id", "peek") as Record<string, unknown>;
-      return { status: 200, body: { ...body, id: decodeURIComponent(session[1] ?? "") } };
+      return { status: 200, body: { ...body, id } };
     }
     return { status: 404, body: { title: "Not Found", status: 404, detail: `no route ${p}` } };
   }
