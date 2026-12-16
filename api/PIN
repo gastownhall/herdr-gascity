@@ -1,5 +1,5 @@
 repo=gastownhall/gascity
-commit=c7eb6d2f43ca1c0dec508f043b1e75f25470094a
-committed=2026-11-16T15:57:45+00:00
+commit=bdce367a8a79f7496765a3744ba92f0c2ed1b469
+committed=2026-12-10T09:25:15+00:00
 path=internal/api/openapi.json
-sha256=790f18971f31cc19e8c6082e0beb4a5cb781d873aa8b40f007a3d3c154cb6e01
+sha256=a9d603ba623c100cb926144493dbb8685aa404feccb2dc47e9047b90b2d2bf47

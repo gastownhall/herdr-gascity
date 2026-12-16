@@ -63,7 +63,6 @@ export interface RigResponse {
   suspended: boolean;
   agent_count: number;
   running_count: number;
-  default_sling_target?: string | undefined;
 }
 
 /** The fields of ListBodyRigResponse this mod uses, decoded from gc's ListBodyRigResponse. */
@@ -74,23 +73,6 @@ export interface ListBodyRigResponse {
   next_cursor?: string | undefined;
   partial?: boolean | undefined;
   partial_errors: string[];
-}
-
-/** The fields of PoolLimits this mod uses, decoded from gc's PoolLimits. */
-export interface PoolLimits {
-  min: number;
-  max: number;
-}
-
-/** The fields of SessionProgramStatus this mod uses, decoded from gc's SessionProgramStatus. */
-export interface SessionProgramStatus {
-  state: Drift<"idle" | "working" | "done" | "blocked" | "error">;
-  kind?: Drift<"permission" | "question" | "auth"> | undefined;
-  progress?: number | undefined;
-  app?: string | undefined;
-  since: string;
-  quiet_since?: string | undefined;
-  working_children: number;
 }
 
 /** The fields of SessionInfo this mod uses, decoded from gc's SessionInfo. */
@@ -107,7 +89,6 @@ export interface AgentResponse {
   description?: string | undefined;
   rig?: string | undefined;
   pool?: string | undefined;
-  pool_limits?: PoolLimits | undefined;
   state: string;
   suspended: boolean;
   running: boolean;
@@ -115,8 +96,6 @@ export interface AgentResponse {
   unavailable_reason?: string | undefined;
   active_bead?: string | undefined;
   activity?: string | undefined;
-  activity_source?: Drift<"program" | "transcript"> | undefined;
-  program_status?: SessionProgramStatus | undefined;
   provider?: string | undefined;
   session?: SessionInfo | undefined;
 }
@@ -135,7 +114,6 @@ export interface ListBodyAgentResponse {
 export interface SubmissionCapabilities {
   supports_follow_up: boolean;
   supports_interrupt_now: boolean;
-  supports_steer: boolean;
 }
 
 /** The fields of SessionResponse this mod uses, decoded from gc's SessionResponse. */
@@ -145,26 +123,21 @@ export interface SessionResponse {
   title: string;
   display_name?: string | undefined;
   template: string;
-  agent_name?: string | undefined;
   session_name: string;
   rig?: string | undefined;
   pool?: string | undefined;
   kind?: string | undefined;
   provider: string;
-  transport?: string | undefined;
   state: string;
   reason?: string | undefined;
   running: boolean;
   attached: boolean;
   active_bead?: string | undefined;
   activity?: string | undefined;
-  activity_source?: Drift<"program" | "transcript"> | undefined;
-  program_status?: SessionProgramStatus | undefined;
   submission_capabilities?: SubmissionCapabilities | undefined;
   created_at: string;
   last_active?: string | undefined;
   last_output?: string | undefined;
-  wake_reasons?: string[] | undefined;
 }
 
 /** The fields of ListBodySessionResponse this mod uses, decoded from gc's ListBodySessionResponse. */
@@ -211,7 +184,6 @@ export interface SessionPendingResponse {
 
 /** The fields of OutputTurn this mod uses, decoded from gc's OutputTurn. */
 export interface OutputTurn {
-  id?: string | undefined;
   role: string;
   text: string;
   timestamp?: string | undefined;
@@ -230,27 +202,6 @@ export interface SessionTranscriptGetResponse {
   pagination?: PaginationInfo | undefined;
 }
 
-/** The fields of ReadyBead this mod uses, decoded from gc's ReadyBead. */
-export interface ReadyBead {
-  id: string;
-  title: string;
-  status: string;
-  issue_type: string;
-  priority?: number | undefined;
-  assignee?: string | undefined;
-  labels: string[];
-  created_at: string;
-  updated_at?: string | undefined;
-  close_reason?: string | undefined;
-  is_blocked?: boolean | undefined;
-}
-
-/** The fields of WorkReadyBody this mod uses, decoded from gc's WorkReadyBody. */
-export interface WorkReadyBody {
-  /** Raw elements; the client decodes each one (item-level decode errors). */
-  items: unknown[];
-}
-
 /** The fields of Bead this mod uses, decoded from gc's Bead. */
 export interface Bead {
   id: string;
@@ -263,7 +214,18 @@ export interface Bead {
   description?: string | undefined;
   created_at: string;
   updated_at?: string | undefined;
-  close_reason?: string | undefined;
+  is_blocked?: boolean | undefined;
+  metadata?: Record<string, string> | undefined;
+}
+
+/** The fields of ListBodyBead this mod uses, decoded from gc's ListBodyBead. */
+export interface ListBodyBead {
+  /** Raw elements; the client decodes each one (item-level decode errors). */
+  items: unknown[];
+  total: number;
+  next_cursor?: string | undefined;
+  partial?: boolean | undefined;
+  partial_errors: string[];
 }
 
 /** The fields of TypedEventStreamEnvelope this mod uses, decoded from gc's TypedEventStreamEnvelope. */
@@ -286,21 +248,11 @@ export interface ListBodyWireEvent {
   partial_errors: string[];
 }
 
-/** The fields of RequestOutcome this mod uses, decoded from gc's RequestOutcome. */
-export interface RequestOutcome {
-  request_id: string;
-  operation: Drift<"session.create" | "session.message" | "session.submit">;
-  state: Drift<"pending" | "succeeded" | "failed" | "outcome_unknown">;
-  event?: TypedEventStreamEnvelope | undefined;
-}
-
 /** The fields of AsyncAcceptedBody this mod uses, decoded from gc's AsyncAcceptedBody. */
 export interface AsyncAcceptedBody {
   request_id: string;
   status: string;
   event_cursor: string;
-  idempotency_key?: string | undefined;
-  replayed?: boolean | undefined;
 }
 
 /** The fields of SessionCreateBody this mod uses, sent as gc's SessionCreateBody. */
@@ -328,8 +280,6 @@ export interface SessionMessageInputBody {
 export interface SessionRespondOutputBody {
   id: string;
   status: string;
-  idempotency_key?: string | undefined;
-  replayed?: boolean | undefined;
 }
 
 /** The fields of SessionRespondInputBody this mod uses, sent as gc's SessionRespondInputBody. */
@@ -343,20 +293,6 @@ export interface SessionRespondInputBody {
 export interface OKWithIDResponseBody {
   status: string;
   id?: string | undefined;
-  idempotency_key?: string | undefined;
-  replayed?: boolean | undefined;
-}
-
-/** The fields of SessionCommandStatusBody this mod uses, decoded from gc's SessionCommandStatusBody. */
-export interface SessionCommandStatusBody {
-  status: string;
-  idempotency_key?: string | undefined;
-  replayed?: boolean | undefined;
-}
-
-/** The fields of SessionStopBody this mod uses, sent as gc's SessionStopBody. */
-export interface SessionStopBody {
-  turn?: string;
 }
 
 /** The fields of OKResponseBody this mod uses, decoded from gc's OKResponseBody. */
@@ -402,18 +338,12 @@ export interface BeadCreateInputBody {
   assignee?: string;
 }
 
-/** The fields of BeadCloseBody this mod uses, sent as gc's BeadCloseBody. */
-export interface BeadCloseBody {
-  reason?: string;
-}
-
 /** The fields of RequestFailedPayload this mod uses, decoded from gc's RequestFailedPayload. */
 export interface RequestFailedPayload {
   request_id: string;
   operation: Drift<"city.create" | "city.unregister" | "session.create" | "session.message" | "session.submit" | "rig.create">;
   error_code: string;
   error_message: string;
-  session_id?: string | undefined;
 }
 
 /** The fields of BeadEventPayload this mod uses, decoded from gc's BeadEventPayload. */
@@ -439,5 +369,4 @@ export interface SessionSubmitSucceededPayload {
 export interface SessionMessageSucceededPayload {
   request_id: string;
   session_id: string;
-  queued: boolean;
 }
