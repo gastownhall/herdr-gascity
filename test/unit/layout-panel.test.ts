@@ -39,7 +39,7 @@ describe("layout by width", () => {
     for (const id of COLUMNS) expect(shrinks(node(root, id))).toBe(true);
     expect(text(root, "gascity-col-ready-title")).toBe("Ready (2)");
     expect(text(root, "gascity-col-inprogress-title")).toBe("In progress (0)");
-    expect(text(root, "gascity-col-closed-title")).toBe("Recently closed (18)");
+    expect(text(root, "gascity-col-closed-title")).toBe("Recently closed (0)");
   });
 
   test("wide: agents beside the board, both able to shrink", async () => {

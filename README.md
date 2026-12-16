@@ -389,9 +389,9 @@ it unsubscribes and starts nothing; the other copies keep updating.
   transcript, every 2 s while the pane is open and on screen, paused while
   hidden, at peek priority under the fetch budget. A session with a log
   (format `conversation`) is read once from its last compaction segment
-  (`tail=1`) and then followed with `after=<last turn id>`, so each poll
-  carries only new turns, each shown under its role and time; gc's 409
-  A session
+  (`tail=1`); gc's turns carry no id at v1.5.2, so every poll reads that
+  segment whole and replaces what was kept, each turn shown under its role
+  and time. A session
   without one (format `text`) is a capture of its terminal, read whole each
   time. At most 200 turns are kept; older ones are said to be hidden. A log
   with no compaction (Codex writes none) is read whole from the tail; past
@@ -438,16 +438,24 @@ The work board sits beside the agents panel when the pane is at least
 1500 px wide, else under it (its columns stack too below 720 px), and reads
 the same shared store; it adds no polling of its own.
 
-- **Ready** is gc's `/beads/ready` (all ready beads, in gc's own order: priority, then
-  creation; it takes no filter or limit), **In progress** is `/beads?status=in_progress&limit=200`
-  (newest created first); both are cut client-side to their work beads (gc's session, message,
-  molecule and gate beads are hidden and counted) and to 50 each. A full column says "50+". Each
+- **Scopes.** gc's plain `/beads` lists only the *city's own* store (at v1.5.2
+  nearly all order-run housekeeping, `gc-*` ids); a rig's beads (`gh-*`,
+  `re-*`, ...) appear only with `?rig=<name>`, and `rig=<city name>` returns
+  the city store alone. So In progress and the closed seed are read once per
+  scope: the city (`rig=<city name>`) and each rig from the rigs list (at most
+  12 scopes), merged by id and ordered by creation time, newest first. A scope
+  gc refuses becomes a banner on the column; the others still show.
+- **Ready** is gc's `/beads/ready` (one read: gc itself federates the city
+  store and each rig store; it takes no filter or limit), **In progress** is
+  `/beads?status=in_progress&limit=200&rig=<scope>` per scope; both are cut
+  client-side to their work beads (gc's bookkeeping beads are hidden and
+  counted) and to 50 each. A full column says "50+". Each
   card shows the id, priority, title, state in words ("in progress",
   "blocked" when gc says so), type, assignee, labels.
 - **Recently closed** lists the closes the store saw in `bead.closed` events,
   newest close first (the event's seq: gc has no close time), with gc's
-  `close_reason`. Below an "earlier (by creation time)" divider follows the
-  one-time seed (`/beads?status=closed&limit=100`, newest created first, up to 3 pages by `next_cursor` until 20 work beads are found; gc v1.5.2 has no close time or sort). gc's bead events
+  close reason (`metadata.close_reason`). Below an "earlier (by creation time)" divider follows the
+  one-time seed (`/beads?status=closed&limit=100&rig=<scope>` per scope, newest created first, up to 3 pages by `next_cursor` per scope until 20 work beads are found; gc v1.5.2 has no close time or sort). gc's bead events
   carry the whole bead, so the list follows them: a close lists its bead
   (fetched by id only when the event's bead cannot be read, and listed only
   if gc says it is closed), and a later `bead.updated` or `bead.deleted`
@@ -457,11 +465,13 @@ the same shared store; it adds no polling of its own.
   close; one back in Ready or In progress is never listed as closed. At most
   20 in all; when closes came faster than they could be fetched the list
   says it may be incomplete.
-- **Infrastructure beads** (`session`, `message`, `molecule`, `gate`;
-  `INFRASTRUCTURE_BEAD_TYPES` in `src/gc/ops.ts`) are hidden. gc filters the
-  columns (`exclude_type`); the store keeps infrastructure closes out of the
-  closed list (no fetch, no slot) and counts them; the chip says what is
-  hidden and how many.
+- **Bookkeeping beads** are hidden, by the fields gc sets (never by title):
+  type `session`, `message`, `molecule` or `gate`; the `order-tracking` or
+  `order-run:*` label (order runs); `gc.step_ref` or `gc.kind` metadata
+  (workflow steps and scaffolding); `gc.synthetic` metadata (convoys).
+  `isInfrastructure` in `src/gc/ops.ts` is the rule. The store keeps such
+  closes out of the closed list (no fetch, no slot) and counts them; the chip
+  says what is hidden and how many.
 - **Bead detail.** Clicking a card opens its facts at once; the store then
   fetches the bead by id for its description (the columns carry none), and
   again on an event about it. Two copies showing the same bead fetch it once.
@@ -633,7 +643,7 @@ arguments separated by `:`; each argument is percent-encoded
   the 10 minutes is sent again with the same Idempotency-Key, which gc
   deduplicates only within its own 30-minute memory and not across a gc
   restart; and where gc declares no key (every action but bead create) nothing is deduplicated. The panel's own Retry
-  button keeps the key after an unknown outcome.
+  button keeps the key after an unknown outcome of a bead create; every other action's Retry is a plain resend.
 - **Same path as the buttons.** Each command calls the same copy method its
   button calls, so it sends the same gc request and leaves the same entry in
   the activity log (the tests compare them pairwise).
