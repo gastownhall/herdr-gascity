@@ -7,8 +7,8 @@ import type { ActionEntry, ActionState } from "../../../src/actions/activity.ts"
 import { agentSuspend } from "../../../src/actions/agent.ts";
 import * as session from "../../../src/actions/session.ts";
 import * as work from "../../../src/actions/work.ts";
-import { SAME_KEY_RETRY, activityModel, isBusy } from "../../../src/vm/activity.ts";
-import { NOW, sessions, slot, snapshot } from "./snap.ts";
+import { MAY_REPEAT_RETRY, SAME_KEY_RETRY, activityModel, isBusy } from "../../../src/vm/activity.ts";
+import { NOW, sessions, slot, snapshot, work as workList } from "./snap.ts";
 
 let ids = 0;
 function entry(spec: ReturnType<typeof session.sessionWake>, state: ActionState, attempt = 1, followUp: ActionEntry["followUp"] = null): ActionEntry {
@@ -19,7 +19,7 @@ const city = snapshot();
 describe("activity rows", () => {
   test("newest first, each with its state and gc's answer", () => {
     const a = entry(session.sessionWake("sc-20"), { kind: "done", at: NOW - 3000, detail: "gc: ok", requestId: null, wrote: true });
-    const b = entry(session.sessionSubmit("sc-20", "hi", "default"), { kind: "polling", requestId: "req-1", afterSeq: "9", acceptedAt: NOW - 2000, polls: 2, nextAt: NOW, inFlight: false, lastError: null });
+    const b = entry(session.sessionSubmit("sc-20", "hi", "default"), { kind: "polling", requestId: "req-1", operation: "session.submit", afterSeq: 9, acceptedAt: NOW - 2000, polls: 2, nextAt: NOW, inFlight: false, lastError: null });
     const c = entry(session.sessionStop("sc-20"), { kind: "sending", since: NOW - 1000 });
     const m = activityModel({ rev: 3, entries: [a, b, c] }, city, NOW);
     expect(m.rows.map((r) => [r.title, r.tone, r.detail, r.retry.kind])).toEqual([
@@ -45,6 +45,7 @@ describe("activity rows", () => {
     const at = NOW - 500;
     const unknownState: ActionState = { kind: "unknown", at, error: { kind: "outcome-unknown", requestId: null, operationId: "x", cause: "timeout" } };
     const wake = entry(session.sessionWake("sc-20"), unknownState);
+    const create = entry(work.beadCreate({ title: "t", description: "", priority: null, labels: [] }, null), unknownState);
     const stale = snapshot({ sessions: slot(sessions([]), { ageMs: 1000 }) });
     const [waiting] = activityModel({ rev: 1, entries: [wake] }, stale, NOW).rows;
     expect(waiting?.tone).toBe("unknown");
@@ -56,7 +57,10 @@ describe("activity rows", () => {
 
     const fresh = snapshot({ sessions: slot(sessions([]), { ageMs: 100 }), agents: slot({ items: [], total: 0, partial_errors: [], unreadable: [] }, { ageMs: 100 }) });
     const [ready] = activityModel({ rev: 1, entries: [wake] }, fresh, NOW).rows;
-    expect(ready?.retry).toEqual({ kind: "retry", label: "Retry (same key: gc deduplicates it within 30 min, not across a gc restart)" });
+    expect(ready?.retry).toEqual({ kind: "retry", label: MAY_REPEAT_RETRY });
+    // only a bead create declares an Idempotency-Key at gc v1.5.2: its retry keeps the key
+    const freshReady = snapshot({ ready: slot(workList([]), { ageMs: 100 }), inProgress: slot(workList([]), { ageMs: 100 }) });
+    expect(activityModel({ rev: 1, entries: [create] }, freshReady, NOW).rows[0]?.retry).toEqual({ kind: "retry", label: SAME_KEY_RETRY });
     expect(ready?.detail).toContain("check it before retrying");
 
     const suspend = entry(agentSuspend("worker"), unknownState);
@@ -76,16 +80,18 @@ describe("activity rows", () => {
   });
 
   test("an action dropped before it was sent says so and may be retried", () => {
-    const e = entry(session.sessionPin("sc-20"), { kind: "not-sent", at: NOW, reason: "no answer from the fetch queue within 70 s" });
+    const e = entry(session.sessionWake("sc-20"), { kind: "not-sent", at: NOW, reason: "no answer from the fetch queue within 70 s" });
     const [r] = activityModel({ rev: 1, entries: [e] }, city, NOW).rows;
     expect(r).toMatchObject({ tone: "not-sent", detail: "not sent: no answer from the fetch queue within 70 s", retry: { kind: "retry", label: "Retry" } });
   });
 
   test("after an attempt that may have landed, a later failed or unsent attempt says the retry keeps its key", () => {
-    const e = { ...entry(session.sessionWake("sc-20"), { kind: "not-sent", at: NOW, reason: "the view closed" }, 2), keyPinned: true };
+    const e = { ...entry(work.beadCreate({ title: "t", description: "", priority: null, labels: [] }, null), { kind: "not-sent", at: NOW, reason: "the view closed" }, 2), keyPinned: true };
     const [r] = activityModel({ rev: 1, entries: [e] }, city, NOW).rows;
     expect(r?.detail).toBe("not sent: the view closed. An earlier attempt may have landed, so a retry keeps its key.");
     expect(r?.retry).toEqual({ kind: "retry", label: SAME_KEY_RETRY });
+    const w = { ...entry(session.sessionWake("sc-20"), { kind: "not-sent", at: NOW, reason: "the view closed" }, 2), keyPinned: true };
+    expect(activityModel({ rev: 1, entries: [w] }, city, NOW).rows[0]?.retry).toEqual({ kind: "retry", label: MAY_REPEAT_RETRY });
   });
 
   test("gc text is cleaned", () => {
@@ -141,7 +147,7 @@ describe("work action rows", () => {
       entries: [
         entry(newBead("fix\u001b[2J login\r\nnow", "w\u202eorker"), { kind: "sending", since: NOW }, 1, { verb: "Sling to w\u202eorker", state: { kind: "waiting" } }),
         entry(work.beadSling("sc-\u00077", "worker"), { kind: "done", at: NOW, detail: "gc: slung bead sc-7 to worker; warnings: \u001b]8;;http://x\u0007routed", requestId: null, wrote: true }),
-        entry(work.beadClose("sc-7", "r"), { kind: "sending", since: NOW }),
+        entry(work.beadClose("sc-7"), { kind: "sending", since: NOW }),
         entry(work.beadReopen("sc-7"), { kind: "sending", since: NOW }),
       ],
     }, city, NOW).rows.reverse();
