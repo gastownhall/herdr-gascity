@@ -33,8 +33,8 @@ describe("ClosedList", () => {
     const l = new ClosedList(20);
     l.closed(3, bead("a"));
     l.closed(4, bead("b"));
-    l.current(bead("a", "closed", { close_reason: "now with a reason" }));
-    expect(l.recent()[1]).toEqual({ seq: 3, bead: bead("a", "closed", { close_reason: "now with a reason" }) });
+    l.current(bead("a", "closed", { metadata: { close_reason: "now with a reason" } }));
+    expect(l.recent()[1]).toEqual({ seq: 3, bead: bead("a", "closed", { metadata: { close_reason: "now with a reason" } }) });
     l.current(bead("b", "blocked"));
     expect(ids(l)).toEqual([["a", 3]]);
     expect(l.dropped("b")).toBe(true);
@@ -73,5 +73,16 @@ describe("ClosedList", () => {
     expect(l.hidden()).toBe(2);
     l.closed(5, bead("g1", "closed", { issue_type: "gate" }));
     expect(l.hidden()).toBe(2);
+  });
+
+  test("order runs and workflow steps are bookkeeping too, by label and metadata; a real task is listed", () => {
+    const l = new ClosedList(20);
+    l.closed(1, bead("o1", "closed", { labels: ["exec", "order-run:gate-sweep", "order-tracking"] }));
+    l.closed(2, bead("w1", "closed", { metadata: { "gc.step_ref": "mol-do-work.drain" } }));
+    l.closed(3, bead("w2", "closed", { metadata: { "gc.kind": "workflow-finalize" } }));
+    l.closed(4, bead("c1", "closed", { issue_type: "convoy", metadata: { "gc.synthetic": "true" } }));
+    l.closed(5, bead("re-d5v", "closed", { metadata: { "gc.work_outcome": "shipped" } }));
+    expect(ids(l)).toEqual([["re-d5v", 5]]);
+    expect(l.hidden()).toBe(4);
   });
 });

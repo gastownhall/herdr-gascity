@@ -148,7 +148,7 @@ describe("a 202 action is followed to its outcome", () => {
     expect(done).toMatchObject({ kind: "done", detail: "queued: the session gets it when it next runs", requestId: ACCEPTED_SUBMIT.request_id });
     // One POST: nothing was re-sent.
     expect(sent("POST", "/submit")).toHaveLength(1);
-    expect(host.starts.filter((s) => s.path === EVENTS_PATH && s.search.includes("type=")).every((s) => s.owner === a.owner)).toBe(true);
+    expect(host.starts.filter((s, i) => s.path === EVENTS_PATH && host.startSearch[i]!.includes("type=")).every((s) => s.owner === a.owner)).toBe(true);
   });
 
   test("a failed outcome is failed, with gc's code and message", async () => {
@@ -592,7 +592,7 @@ describe("herdr ownership: the copy that started an action closes", () => {
     done = true;
     await host.advance(3000);
     expect(outcomePolls(gc).length).toBeGreaterThan(n);
-    expect(host.starts.filter((x) => x.path === EVENTS_PATH && x.search.includes("type=request.failed")).slice(n).every((x) => x.owner === b.owner)).toBe(true);
+    expect(host.starts.filter((x, i) => x.path === EVENTS_PATH && host.startSearch[i]!.includes("type=request.failed")).slice(n).every((x) => x.owner === b.owner)).toBe(true);
     expect(entry(b, id).state).toMatchObject({ kind: "done", detail: "queued: the session gets it when it next runs" });
     expect(sent("POST", "/submit")).toHaveLength(1);
   });

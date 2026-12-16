@@ -86,7 +86,9 @@ export class FakeHost implements Clock {
   /** Host completions that never ran because their owner had closed. */
   cancelled = 0;
   /** Each fetch's path and owner, in start order. */
-  readonly starts: { path: string; search: string; owner: Owner | null }[] = [];
+  readonly starts: { path: string; owner: Owner | null }[] = [];
+  /** The query string of each entry of `starts`, by index. */
+  readonly startSearch: string[] = [];
   private t: number;
   private seq = 0;
   private timers: HostTimer[] = [];
@@ -105,7 +107,8 @@ export class FakeHost implements Clock {
     return (url, init) => {
       const owner = this.current;
       const u = new URL(url);
-      this.starts.push({ path: u.pathname, search: u.search, owner });
+      this.starts.push({ path: u.pathname, owner });
+      this.startSearch.push(u.search);
       const p = inner(url, init);
       return new Promise<HostResponse>((resolve, reject) => {
         p.then(
