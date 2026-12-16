@@ -2,7 +2,7 @@
   "schema": "herdr-gascity-compat/1",
   "herdrApp": {
     "minimum": "0.1.14",
-    "tested": ["0.1.14"]
+    "tested": ["0.1.14", "0.1.21"]
   },
   "gc": {
     "repo": "gastownhall/gascity",
