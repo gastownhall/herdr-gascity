@@ -86,7 +86,7 @@ export class FakeHost implements Clock {
   /** Host completions that never ran because their owner had closed. */
   cancelled = 0;
   /** Each fetch's path and owner, in start order. */
-  readonly starts: { path: string; owner: Owner | null }[] = [];
+  readonly starts: { path: string; search: string; owner: Owner | null }[] = [];
   private t: number;
   private seq = 0;
   private timers: HostTimer[] = [];
@@ -104,7 +104,8 @@ export class FakeHost implements Clock {
   wrap(inner: HostFetch): HostFetch {
     return (url, init) => {
       const owner = this.current;
-      this.starts.push({ path: new URL(url).pathname, owner });
+      const u = new URL(url);
+      this.starts.push({ path: u.pathname, search: u.search, owner });
       const p = inner(url, init);
       return new Promise<HostResponse>((resolve, reject) => {
         p.then(
@@ -302,24 +303,24 @@ export class FakeGc {
     if (p === "/v0/cities") return { status: 200, body: fixtureBody("get-v0-cities", "ok") };
     if (p.endsWith("/events")) {
       const limit = Number(req.query.get("limit") ?? "50");
-      const items = [...this.events].sort((a, b) => b.seq - a.seq).slice(0, limit).map((e) => ({
+      const type = req.query.get("type");
+      const items = [...this.events].filter((e) => type === null || e.type === type).sort((a, b) => b.seq - a.seq).slice(0, limit).map((e) => ({
         seq: e.seq, type: e.type, ts: "2026-11-09T00:00:00Z", actor: "test", ...(e.subject ? { subject: e.subject } : {}), payload: e.payload ?? {},
       }));
       return { status: 200, body: { items, total: this.latest() } };
     }
     if (p.endsWith("/sessions")) {
-      const name = req.query.get("wake_reasons") === "true" ? "wake-reasons" : "ok";
-      return { status: 200, body: fixtureBody("get-v0-city-by-city-name-sessions", name) };
+      return { status: 200, body: fixtureBody("get-v0-city-by-city-name-sessions", "ok") };
     }
     if (/\/session\/[^/]+\/transcript$/.test(p)) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-session-by-id-transcript", "conversation") };
     if (/\/session\/[^/]+\/pending$/.test(p)) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-session-by-id-pending", "none") };
     if (p.endsWith("/pending")) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-pending", "ok") };
     if (p.endsWith("/rigs")) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-rigs", "ok") };
     if (p.endsWith("/agents")) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-agents", "ok") };
-    if (p.endsWith("/work/ready")) {
-      const status = req.query.get("status");
-      const name = status === "closed" ? "closed-seed" : status === "in_progress" ? "in-progress" : "ready";
-      return { status: 200, body: fixtureBody("get-v0-city-by-city-name-work-ready", name) };
+    if (p.endsWith("/beads/ready")) return { status: 200, body: fixtureBody("get-v0-city-by-city-name-beads-ready", "ready") };
+    if (p.endsWith("/beads")) {
+      const name = req.query.get("status") === "closed" ? "closed-seed" : "in-progress";
+      return { status: 200, body: fixtureBody("get-v0-city-by-city-name-beads", name) };
     }
     const bead = /\/bead\/([^/]+)$/.exec(p);
     if (bead) {

@@ -7,12 +7,12 @@
   "status": 200,
   "body": {
     "status": "ok",
-    "version": "dev",
-    "build_id": "unknown",
-    "uptime_sec": 416,
+    "version": "1.5.2",
+    "build_id": "bdce367a8a79f7496765a3744ba92f0c2ed1b469",
+    "uptime_sec": 177,
     "cities_total": 1,
     "cities_running": 1,
-    "packs_lock_sha256": "15e79424e1a62d18a186b1e4bc72eb972e2b85be49e84dd2ea8c14ac9c239718",
+    "packs_lock_sha256": "2aee5dd4d563f251b35d9b100c54db8609e32a5af1262a4dc930d48aaa078dc9",
     "startup": {
       "ready": true,
       "phase": "running",

@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v0/city/scratch/session/sc-76/wake",
+    "path": "/v0/city/scratch/session/gc-48/wake",
     "query": ""
   },
   "status": 409,
@@ -9,7 +9,7 @@
     "type": "urn:gascity:error:session-conflict",
     "title": "Session State Conflict",
     "status": 409,
-    "detail": "session sc-76 is closed",
+    "detail": "session gc-48 is closed",
     "code": "session-conflict"
   }
 }

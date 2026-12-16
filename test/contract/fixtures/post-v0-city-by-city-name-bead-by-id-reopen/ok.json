@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v0/city/scratch/bead/sc-74/reopen",
+    "path": "/v0/city/scratch/bead/gc-45/reopen",
     "query": ""
   },
   "status": 200,

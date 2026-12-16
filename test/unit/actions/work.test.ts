@@ -87,7 +87,7 @@ function setup() {
 
 const CREATED = { status: 201, body: fixtureBody("create-bead", "ok") } as const;
 const SLUNG = { status: 200, body: fixtureBody("post-v0-city-by-city-name-sling", "ok") } as const;
-const NEW_BEAD = { title: "recorder bead mw8vmef1", description: "", priority: null, labels: [] };
+const NEW_BEAD = { title: "recorder bead mxpeiy6q", description: "", priority: null, labels: [] };
 
 /** gc answering the create and the sling as given (each a reply or a function of the request count). */
 function work2(gc: FakeGc, create: () => FakeReply, sling: () => FakeReply): void {
@@ -110,39 +110,39 @@ describe("a new bead slung to an agent: two gc calls, each tracked", () => {
     const id = await act(a, work.beadCreate(NEW_BEAD, "worker"));
     await host.advance(500);
     const [create] = sent("POST", "/beads");
-    expect(body(create)).toEqual({ title: "recorder bead mw8vmef1" });
+    expect(body(create)).toEqual({ title: "recorder bead mxpeiy6q" });
     expect(create?.init.headers["Idempotency-Key"]).toBe("key-1");
     const [sling, ...more] = sent("POST", "/sling");
     expect(more).toEqual([]);
-    expect(body(sling)).toEqual({ target: "worker", bead: "sc-74" });
+    expect(body(sling)).toEqual({ target: "worker", bead: "gc-45" });
     expect(sling?.init.headers["Idempotency-Key"]).toBeUndefined();
     expect(sling?.init.headers["X-GC-Request"]).toMatch(/^herdr-gascity\//);
     const log = entries(a);
     expect(log.map((e) => [e.spec.kind, e.state.kind])).toEqual([["bead.create", "done"], ["bead.sling", "done"]]);
     const slingId = (log[1] as ActionEntry).id;
     expect(entry(a, id).followUp).toEqual({ verb: "Sling to worker", state: { kind: "started", id: slingId } });
-    expect(entry(a, id).state).toMatchObject({ kind: "done", detail: "gc: created bead sc-74" });
-    expect(entry(a, slingId).state).toMatchObject({ kind: "done", detail: "gc: slung bead sc-74 to worker; convoy sc-75" });
+    expect(entry(a, id).state).toMatchObject({ kind: "done", detail: "gc: created bead gc-45" });
+    expect(entry(a, slingId).state).toMatchObject({ kind: "done", detail: "gc: slung bead gc-45 to canary.canary-agent; convoy gc-46" });
     const rows = activityModel(a.sub.activity(), a.sub.snapshot(), host.now()).rows;
     expect(rows.map((r) => [r.title, r.tone])).toEqual([
-      ["Sling to worker · bead sc-74", "done"],
-      ['New bead · new bead "recorder bead mw8vmef1"', "done"],
+      ["Sling to worker · bead gc-45", "done"],
+      ['New bead · new bead "recorder bead mxpeiy6q"', "done"],
     ]);
-    expect(rows[1]?.detail).toBe(`gc: created bead sc-74; then Sling to worker: sent (action ${slingId})`);
+    expect(rows[1]?.detail).toBe(`gc: created bead gc-45; then Sling to worker: sent (action ${slingId})`);
   });
 
   test("the sling fails after the create: shown failed; its retry resends only the sling, never the create", async () => {
     const { host, gc, open, act, retry, entries, sent } = setup();
     const a = await open();
     await host.advance(3000);
-    work2(gc, () => CREATED, () => ({ status: 409, body: { title: "Conflict", status: 409, detail: "bead sc-74 already routed to worker" } }));
+    work2(gc, () => CREATED, () => ({ status: 409, body: { title: "Conflict", status: 409, detail: "bead gc-45 already routed to worker" } }));
     const id = await act(a, work.beadCreate(NEW_BEAD, "worker"));
     await host.advance(500);
     const [create, sling] = entries(a);
     expect(create?.state.kind).toBe("done");
     expect(sling?.state).toMatchObject({ kind: "failed", error: { kind: "http", status: 409 } });
     const rows = activityModel(a.sub.activity(), a.sub.snapshot(), host.now()).rows;
-    expect(rows[0]).toMatchObject({ title: "Sling to worker · bead sc-74", tone: "failed", detail: expect.stringContaining("already routed") });
+    expect(rows[0]).toMatchObject({ title: "Sling to worker · bead gc-45", tone: "failed", detail: expect.stringContaining("already routed") });
     expect(rows[1]).toMatchObject({ tone: "done", retry: { kind: "none" } });
     // The create is done: it offers no retry, and the log refuses one.
     expect((await retry(a, id)).ok).toBe(false);
@@ -151,7 +151,7 @@ describe("a new bead slung to an agent: two gc calls, each tracked", () => {
     expect((await retry(a, sling?.id ?? -1)).ok).toBe(true);
     await host.advance(500);
     expect(sent("POST", "/beads")).toHaveLength(1);
-    expect(sent("POST", "/sling").map(body)).toEqual([{ target: "worker", bead: "sc-74" }, { target: "worker", bead: "sc-74" }]);
+    expect(sent("POST", "/sling").map(body)).toEqual([{ target: "worker", bead: "gc-45" }, { target: "worker", bead: "gc-45" }]);
     expect(sent("POST", "/sling").every((r) => r.init.headers["Idempotency-Key"] === undefined)).toBe(true);
     expect(entries(a).map((e) => [e.spec.kind, e.state.kind, e.attempt])).toEqual([["bead.create", "done", 1], ["bead.sling", "done", 2]]);
   });
@@ -164,7 +164,7 @@ describe("a new bead slung to an agent: two gc calls, each tracked", () => {
     gc.override = (req) => {
       if (req.method === "POST" && req.path.endsWith("/beads")) return CREATED;
       if (req.method === "POST" && req.path.endsWith("/sling")) return { reject: "error sending request: connection reset by peer" };
-      if (holdBoard && req.method === "GET" && req.path.endsWith("/work/ready")) return { hold: true };
+      if (holdBoard && req.method === "GET" && req.path.endsWith("/beads/ready")) return { hold: true };
       return undefined;
     };
     holdBoard = true;
@@ -181,7 +181,7 @@ describe("a new bead slung to an agent: two gc calls, each tracked", () => {
     expect(sent("POST", "/sling")).toHaveLength(1);
 
     holdBoard = false;
-    while (gc.heldCount() > 0) gc.release(200, fixtureBody("get-v0-city-by-city-name-work-ready", "ready"));
+    while (gc.heldCount() > 0) gc.release(200, fixtureBody("get-v0-city-by-city-name-beads-ready", "ready"));
     await host.advance(6000);
     const ready = activityModel(a.sub.activity(), a.sub.snapshot(), host.now()).rows[0];
     expect(ready?.retry).toEqual({ kind: "retry", label: "Retry (gc cannot deduplicate this: it may happen twice)" });
@@ -224,7 +224,7 @@ describe("a new bead slung to an agent: two gc calls, each tracked", () => {
     await host.advance(500);
     const creates = sent("POST", "/beads");
     expect(creates.map((r) => r.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-1"]);
-    expect(sent("POST", "/sling").map(body)).toEqual([{ target: "worker", bead: "sc-74" }]);
+    expect(sent("POST", "/sling").map(body)).toEqual([{ target: "worker", bead: "gc-45" }]);
     expect(entries(a).map((e) => [e.spec.kind, e.state.kind])).toEqual([["bead.create", "done"], ["bead.sling", "done"]]);
   });
 });
@@ -300,12 +300,12 @@ describe("sling, close and reopen an existing bead", () => {
     const { host, gc, open, act, entry, sent } = setup();
     const a = await open();
     await host.advance(3000);
-    const release = a.sub.watchBead("sc-74");
+    const release = a.sub.watchBead("gc-45");
     await host.advance(3000);
     for (const [spec, reply] of [
-      [work.beadClose("sc-74", "done"), { status: 200, body: { status: "closed" } }],
-      [work.beadReopen("sc-74"), { status: 200, body: { status: "reopened" } }],
-      [work.beadSling("sc-74", "worker"), SLUNG],
+      [work.beadClose("gc-45"), { status: 200, body: { status: "closed" } }],
+      [work.beadReopen("gc-45"), { status: 200, body: { status: "reopened" } }],
+      [work.beadSling("gc-45", "worker"), SLUNG],
     ] as [ActionSpec, FakeReply][]) {
       gc.override = (req) => (req.method === "POST" ? reply : undefined);
       const before = gc.seen.length;
@@ -315,13 +315,13 @@ describe("sling, close and reopen an existing bead", () => {
       const after = gc.seen.slice(before);
       const posted = after.findIndex((r) => r.method === "POST");
       const reads = after.slice(posted + 1).filter((r) => r.method === "GET");
-      expect(reads.some((r) => r.path.endsWith("/work/ready") && r.query.get("status") === null)).toBe(true);
-      expect(reads.some((r) => r.path.endsWith("/work/ready") && r.query.get("status") === "in_progress")).toBe(true);
-      expect(reads.some((r) => r.path.endsWith("/bead/sc-74"))).toBe(true);
+      expect(reads.some((r) => r.path.endsWith("/beads/ready"))).toBe(true);
+      expect(reads.some((r) => r.path.endsWith("/beads") && r.query.get("status") === "in_progress")).toBe(true);
+      expect(reads.some((r) => r.path.endsWith("/bead/gc-45"))).toBe(true);
       if (spec.kind === "bead.sling") expect(reads.some((r) => r.path.endsWith("/sessions"))).toBe(true);
     }
     release();
-    expect(sent("POST", "/close").map(body)).toEqual([{ reason: "done" }]);
+    expect(sent("POST", "/close").map((r) => r.init.body)).toEqual([undefined]);
     expect(sent("POST", "/reopen").map((r) => r.init.body)).toEqual([undefined]);
     expect(sent("POST", "/").every((r) => r.init.headers["Idempotency-Key"] === undefined)).toBe(true);
   });
@@ -331,7 +331,7 @@ describe("sling, close and reopen an existing bead", () => {
     const a = await open();
     await host.advance(3000);
     gc.override = (req) => (req.method === "POST" ? { status: 500, body: { title: "Internal", status: 500, detail: "store write failed" } } : undefined);
-    const id = await act(a, work.beadClose("sc-74", "r"));
+    const id = await act(a, work.beadClose("gc-45"));
     await host.runTurns();
     expect(entry(a, id).state.kind).toBe("unknown");
     expect(retryGate(entry(a, id), a.sub.snapshot()).allowed).toBe(false);
@@ -340,7 +340,7 @@ describe("sling, close and reopen an existing bead", () => {
     gc.override = (req) => (req.method === "POST" ? { status: 200, body: { status: "closed" } } : undefined);
     expect((await retry(a, id)).ok).toBe(true);
     await host.advance(500);
-    expect(sent("POST", "/bead/sc-74/close").map(body)).toEqual([{ reason: "r" }, { reason: "r" }]);
+    expect(sent("POST", "/bead/gc-45/close").map(body)).toEqual([null, null]);
     expect(entry(a, id).state.kind).toBe("done");
   });
 });

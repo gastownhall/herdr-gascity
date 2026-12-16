@@ -6,9 +6,9 @@
 
 import { createGcClient, type HostFetch } from "../../src/gc/client.ts";
 import { unrecognizedIn } from "../../src/gc/decode.ts";
-import { outcomeFailure } from "../../src/gc/errors.ts";
+import { failedOutcome, findRequestEvent, succeededDetail } from "../../src/gc/events.ts";
 import { OPERATIONS, type OperationId } from "../../src/gc/operations.gen.ts";
-import type { RequestOutcome } from "../../src/gc/types.gen.ts";
+import type { TypedEventStreamEnvelope } from "../../src/gc/types.gen.ts";
 import { jitlessEnabled } from "../../src/gc/zod.ts";
 import { decodeTerminals } from "../../src/host.schemas.ts";
 import { sessionRespond, sessionStop, sessionSubmit, sessionWake } from "../../src/actions/session.ts";
@@ -57,7 +57,18 @@ async function one(f: ProbeFixture): Promise<ProbeResult> {
   for (const p of meta.pathParams) path[p] = p === "action" ? "suspend" : "x";
   const r = await made.value.call(op, { path, query: {}, body: meta.body ? {} : undefined, idempotencyKey: "k" } as never);
   if (!r.ok) return { fixture: `${f.op}/${f.name}`, ok: false, summary: r.error };
-  const outcome = op === "get-request-outcome" ? outcomeFailure(r.value as RequestOutcome) : null;
+  // A recorded request-outcome page: what the ledger would read from it.
+  const type = /^request-(result-session-(?:create|submit|message)|failed)$/.exec(f.name)?.[1];
+  let outcome: unknown = null;
+  if (op === "get-v0-city-by-city-name-events" && type !== undefined) {
+    const items = (r.value as { items: TypedEventStreamEnvelope[] }).items;
+    const id = (items[0]?.payload as { request_id: string }).request_id;
+    const eventType = type === "failed" ? "request.failed" : `request.${type.replace("result-session-", "result.session.")}`;
+    const found = findRequestEvent(items, 100, eventType, id, 0);
+    if (found.event === null) outcome = "not found";
+    else if (type === "failed") outcome = failedOutcome(found.event);
+    else outcome = succeededDetail(`session.${type.slice("result-session-".length)}` as "session.create", found.event);
+  }
   return { fixture: `${f.op}/${f.name}`, ok: true, summary: { value: r.value, unrecognized: unrecognizedIn(r.value), outcome } };
 }
 
@@ -127,7 +138,7 @@ async function syncScenario(fixtures: ProbeFixture[]): Promise<unknown> {
         status = 202;
         reply = body("submit-session", "accepted");
       }
-    } else if (path.includes("/request/")) reply = body("get-request-outcome", "session-submit");
+    } else if (path.includes("/events?") && path.includes("type=request.result.session.submit")) reply = body("get-v0-city-by-city-name-events", "request-result-session-submit");
     else if (path.includes("/events")) {
       const limit = Number(/limit=(\d+)/.exec(path)?.[1] ?? "50");
       const items = [...events].reverse().slice(0, limit).map((e) => ({ ...e, ts: "t", actor: "a", payload: e.payload ?? {} }));
@@ -135,12 +146,14 @@ async function syncScenario(fixtures: ProbeFixture[]): Promise<unknown> {
     } else if (path.includes("/sessions")) reply = body("get-v0-city-by-city-name-sessions", "ok");
     else if (path.includes("/rigs")) reply = body("get-v0-city-by-city-name-rigs", "ok");
     else if (path.includes("/agents")) reply = body("get-v0-city-by-city-name-agents", "ok");
-    else if (path.includes("/work/ready")) {
-      const page = body("get-v0-city-by-city-name-work-ready", path.includes("closed") ? "closed-seed" : "ready") as { items: { id: string }[] };
-      reply = path.includes("closed") ? page : { items: page.items.filter((x) => !closedIds().has(x.id)) };
+    else if (path.includes("/beads/ready")) {
+      const page = body("get-v0-city-by-city-name-beads-ready", "ready") as { items: { id: string }[] };
+      reply = { ...page, items: page.items.filter((x) => !closedIds().has(x.id)) };
+    } else if (path.includes("/beads?")) {
+      reply = body("get-v0-city-by-city-name-beads", path.includes("status=closed") ? "closed-seed" : "in-progress");
     } else if (path.includes("/bead/")) {
       const id = path.split("/").at(-1) ?? "";
-      const closed = closedIds().has(id) ? { status: "closed", close_reason: "closed\u0007 in the scenario" } : {};
+      const closed = closedIds().has(id) ? { status: "closed", metadata: { close_reason: "closed\u0007 in the scenario" } } : {};
       reply = { ...(body("get-v0-city-by-city-name-bead-by-id", "ok") as object), id, ...closed };
     }
     const text = JSON.stringify(reply);
@@ -243,7 +256,7 @@ function commandScenario(): unknown {
   const raws = [
     "focus", "focus:scratch:sc-20", "probe:on", "session-new:scratch:canary-agent:canary-n1:nonce=n1", "bead-new:scratch:canary%20n1:worker:confirm",
     "submit:scratch:sc-20:close%20fe-1%3A%20%E2%9C%93%20done", "close:scratch:sc-20:confirm", "kill-force:scratch:sc-20", "sling:scratch:fe-1:worker:confirm",
-    "bead-close:scratch:fe-1::confirm", "answer:scratch:sc-20:perm-1:approve",
+    "bead-close:scratch:fe-1:confirm", "answer:scratch:sc-20:perm-1:approve",
   ];
   const roundTrip = raws.map((raw) => {
     const first = parseCommand(raw);

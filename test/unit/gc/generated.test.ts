@@ -27,8 +27,8 @@ describe("the generator refuses drift between the used surface and the pin", () 
   });
 
   test("a model reached from a used operation but not listed", () => {
-    const { PoolLimits: _, ...models } = used.models;
-    expect(() => generate(spec, withModels(models))).toThrow("PoolLimits is reached from a used operation but not listed");
+    const { SubmissionCapabilities: _, ...models } = used.models;
+    expect(() => generate(spec, withModels(models))).toThrow("SubmissionCapabilities is reached from a used operation but not listed");
   });
 
   test("a listed model no used operation reaches", () => {

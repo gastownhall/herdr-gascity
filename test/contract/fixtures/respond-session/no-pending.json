@@ -1,18 +1,18 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v0/city/scratch/session/sc-20/respond",
+    "path": "/v0/city/scratch/session/gc-13/respond",
     "query": "",
     "body": {
       "action": "approve"
     }
   },
-  "status": 501,
+  "status": 409,
   "body": {
-    "type": "urn:gascity:error:not-implemented",
-    "title": "Not Implemented",
-    "status": 501,
-    "detail": "unsupported: session provider does not support interactive responses",
-    "code": "not-implemented"
+    "type": "urn:gascity:error:session-conflict",
+    "title": "Session State Conflict",
+    "status": 409,
+    "detail": "no_pending: session has no pending interaction",
+    "code": "session-conflict"
   }
 }

@@ -8,12 +8,11 @@
   "body": {
     "items": [
       {
-        "name": "frontend",
+        "name": "scratch-rig",
         "path": "/scratch/rig",
         "suspended": false,
-        "prefix": "fe",
-        "agent_count": 2,
-        "running_count": 1
+        "agent_count": 1,
+        "running_count": 0
       }
     ],
     "total": 1

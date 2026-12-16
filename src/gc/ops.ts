@@ -119,7 +119,7 @@ export function getBead(c: GcClient, city: string, id: string) {
  * X-GC-Index).
  */
 export function pollEvents(c: GcClient, city: string, query: { limit: number; type?: string }) {
-  return c.call("get-v0-city-by-city-name-events", { path: { cityName: city }, query });
+  return c.call("get-v0-city-by-city-name-events", { path: { cityName: city }, query: query.type === undefined ? { limit: query.limit } : { limit: query.limit, type: query.type } });
 }
 
 // ---- session mutations ------------------------------------------------------

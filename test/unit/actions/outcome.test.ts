@@ -10,12 +10,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ActionEntry, ActionSpec } from "../../../src/actions/activity.ts";
 import { agentSuspend } from "../../../src/actions/agent.ts";
 import {
-  ACTIVITY_LIMIT, OUTCOME_POLL_LIMIT_MS, SEND_DEADLINE_MS, newIdempotencyKey, retryGate, successDetail,
+  ACTIVITY_LIMIT, OUTCOME_POLL_LIMIT_MS, SEND_DEADLINE_MS, newIdempotencyKey, retryGate,
 } from "../../../src/actions/outcome.ts";
 import * as session from "../../../src/actions/session.ts";
-import type { RequestOutcome } from "../../../src/gc/types.gen.ts";
-import { decodeValue } from "../../../src/gc/decode.ts";
-import { RequestOutcomeSchema } from "../../../src/gc/schemas.gen.ts";
+import { beadCreate } from "../../../src/actions/work.ts";
 import { SyncRegistry, TICK_MS, type Subscription } from "../../../src/sync/registry.ts";
 import { FakeGc, FakeHost, fixtureBody, type FakeReply, type Owner, type SeenRequest } from "../sync/fakes.ts";
 
@@ -85,85 +83,129 @@ function setup() {
 }
 
 const ACCEPTED_SUBMIT = fixtureBody("submit-session", "accepted") as { request_id: string; event_cursor: string };
-const OUTCOME_PATH = `/v0/city/scratch/request/${ACCEPTED_SUBMIT.request_id}`;
-const pendingOutcome = { request_id: ACCEPTED_SUBMIT.request_id, operation: "session.submit", state: "pending" };
+const EVENTS_PATH = "/v0/city/scratch/events";
 
-/** gc answering the submit with 202, then `outcomes` in turn for each outcome poll (the last one repeats). */
-function submitFlow(gc: FakeGc, outcomes: FakeReply[]): void {
-  let polls = 0;
+/** The recorded request-outcome events of one type, as gc's events feed answers them. */
+function eventPage(name: string): { status: number; body: { items: { seq: number; payload: { request_id: string } }[]; total: number } } {
+  return { status: 200, body: fixtureBody("get-v0-city-by-city-name-events", name) as never };
+}
+const emptyPage: FakeReply = { status: 200, body: { items: [], total: 300 } };
+/** The submit's own result event (seq 205, after the 202's cursor 203) and a failure event for the same request. */
+const delivered = eventPage("request-result-session-submit");
+const failedFor = (requestId: string): FakeReply => {
+  const page = eventPage("request-failed");
+  return { status: 200, body: { ...page.body, items: page.body.items.map((e) => ({ ...e, seq: 300 + e.seq, payload: { ...e.payload, request_id: requestId } })) } };
+};
+
+/** What one outcome poll of the events feed finds. A FakeReply answers the poll's first read (the failure events) as is. */
+type Poll = "pending" | "delivered" | "failed" | FakeReply;
+
+/** gc answering the submit with 202, then `polls` in turn for each outcome poll (the last one repeats). */
+function submitFlow(gc: FakeGc, polls: Poll[]): void {
+  let n = 0;
+  let current: Poll = "pending";
   gc.override = (req) => {
     if (req.method === "POST" && req.path.endsWith("/submit")) return { status: 202, body: ACCEPTED_SUBMIT };
-    if (req.path === OUTCOME_PATH) return outcomes[Math.min(polls++, outcomes.length - 1)];
-    return undefined;
+    if (req.path !== EVENTS_PATH || req.query.get("type") === null) return undefined;
+    if (req.query.get("type") === "request.failed") current = polls[Math.min(n++, polls.length - 1)] as Poll;
+    if (typeof current === "object") return req.query.get("type") === "request.failed" ? current : emptyPage;
+    if (req.query.get("type") === "request.failed") return current === "failed" ? failedFor(ACCEPTED_SUBMIT.request_id) : emptyPage;
+    return current === "delivered" ? delivered : emptyPage;
   };
 }
+
+const NEW_BEAD = { title: "recorder bead", description: "", priority: null, labels: [] } as const;
+/** gc creating a bead (the one operation that declares Idempotency-Key at v1.5.2). */
+const CREATED: FakeReply = { status: 201, body: fixtureBody("create-bead", "ok") };
+const isBeadPost = (req: SeenRequest) => req.method === "POST" && req.path.endsWith("/beads");
+
+/** The outcome polls so far: the reads of the failure events, one per poll. */
+const outcomePolls = (gc: FakeGc, since = 0): SeenRequest[] =>
+  gc.seen.slice(since).filter((r) => r.method === "GET" && r.path === EVENTS_PATH && r.query.get("type") === "request.failed");
 
 describe("a 202 action is followed to its outcome", () => {
   test("submit: sending → polling at 0.5 s, 1 s, 2 s, then every 2 s → done, delivered", async () => {
     const { host, gc, open, act, entry, sent } = setup();
     const a = await open();
     await host.advance(3000);
-    submitFlow(gc, [
-      { status: 200, body: pendingOutcome }, { status: 200, body: pendingOutcome }, { status: 200, body: pendingOutcome },
-      { status: 200, body: pendingOutcome }, { status: 200, body: fixtureBody("get-request-outcome", "session-submit") },
-    ]);
+    submitFlow(gc, ["pending", "pending", "pending", "pending", "delivered"]);
     const id = await act(a, session.sessionSubmit("sc-20", "close fe-12", "default"));
     expect(entry(a, id).state.kind).toBe("sending");
     await host.runTurns();
     const accepted = entry(a, id).state;
-    expect(accepted).toMatchObject({ kind: "polling", requestId: ACCEPTED_SUBMIT.request_id, afterSeq: ACCEPTED_SUBMIT.event_cursor });
+    expect(accepted).toMatchObject({ kind: "polling", requestId: ACCEPTED_SUBMIT.request_id, operation: "session.submit", afterSeq: Number(ACCEPTED_SUBMIT.event_cursor) });
     const t0 = host.now();
     await host.advance(12_000);
-    const polls = sent("GET", OUTCOME_PATH);
+    const polls = outcomePolls(gc);
     expect(polls).toHaveLength(5);
-    expect(polls.map((p) => p.query.get("after_seq"))).toEqual(Array(5).fill(ACCEPTED_SUBMIT.event_cursor));
+    // Each poll reads the newest events of one type, never blocking: no index, no wait.
+    expect(polls.map((p) => p.query.toString())).toEqual(Array(5).fill("limit=100&type=request.failed"));
+    expect(sent("GET", "/events").filter((r) => r.query.get("type") === "request.result.session.submit")).toHaveLength(5);
     const gaps = polls.map((p, i) => p.at - (i === 0 ? t0 : (polls[i - 1] as SeenRequest).at));
     // Each delay is measured from the previous answer and rounded up to the next 250 ms tick.
     expect(gaps).toEqual([500, 1000, 2000, 2000, 2000]);
     const done = entry(a, id).state;
-    expect(done).toMatchObject({ kind: "done", detail: "delivered", requestId: ACCEPTED_SUBMIT.request_id });
+    expect(done).toMatchObject({ kind: "done", detail: "queued: the session gets it when it next runs", requestId: ACCEPTED_SUBMIT.request_id });
     // One POST: nothing was re-sent.
     expect(sent("POST", "/submit")).toHaveLength(1);
-    expect(host.starts.filter((s) => s.path === OUTCOME_PATH).every((s) => s.owner === a.owner)).toBe(true);
+    expect(host.starts.filter((s) => s.path === EVENTS_PATH && s.search.includes("type=")).every((s) => s.owner === a.owner)).toBe(true);
   });
 
   test("a failed outcome is failed, with gc's code and message", async () => {
     const { host, gc, open, act, entry } = setup();
     const a = await open();
     await host.advance(3000);
-    submitFlow(gc, [{ status: 200, body: { ...(fixtureBody("get-request-outcome", "session-create-failed") as object), request_id: ACCEPTED_SUBMIT.request_id } }]);
+    submitFlow(gc, ["failed"]);
     const id = await act(a, session.sessionSubmit("sc-20", "x", "default"));
     await host.advance(2000);
     const s = entry(a, id).state;
     expect(s.kind).toBe("failed");
     if (s.kind === "failed") {
-      expect(s.error).toMatchObject({ kind: "outcome-failed", payload: { error_code: "create_failed" } });
+      expect(s.error).toMatchObject({ kind: "outcome-failed", requestId: ACCEPTED_SUBMIT.request_id, payload: { error_code: "create_failed" } });
     }
   });
 
-  test("gc's own outcome_unknown is unknown, never success", async () => {
+  test("a result for an older request, or before the 202's cursor, is not this request's outcome", async () => {
     const { host, gc, open, act, entry } = setup();
     const a = await open();
     await host.advance(3000);
-    submitFlow(gc, [{ status: 200, body: { ...pendingOutcome, state: "outcome_unknown" } }]);
+    const older = eventPage("request-result-session-submit");
+    const stale = { ...older, body: { ...older.body, items: older.body.items.map((e) => ({ ...e, seq: Number(ACCEPTED_SUBMIT.event_cursor) })) } };
+    gc.override = (req) => {
+      if (req.method === "POST" && req.path.endsWith("/submit")) return { status: 202, body: ACCEPTED_SUBMIT };
+      if (req.path === EVENTS_PATH && req.query.get("type") === "request.result.session.submit") return stale;
+      if (req.path === EVENTS_PATH && req.query.get("type") === "request.failed") return failedFor("req-another");
+      return undefined;
+    };
+    const id = await act(a, session.sessionSubmit("sc-20", "x", "default"));
+    await host.advance(5000);
+    expect(entry(a, id).state.kind).toBe("polling");
+  });
+
+  test("a feed page that is full of newer events of the type may have pushed the outcome out: unknown (outcome-events-missed)", async () => {
+    const { host, gc, open, act, entry } = setup();
+    const a = await open();
+    await host.advance(3000);
+    const crowd = Array.from({ length: 100 }, (_, i) => ({ seq: 900 - i, type: "request.failed", ts: "t", actor: "api", payload: { request_id: `req-x${i}`, operation: "session.create", error_code: "c", error_message: "m" } }));
+    submitFlow(gc, [{ status: 200, body: { items: crowd, total: 900 } }]);
     const id = await act(a, session.sessionSubmit("sc-20", "x", "default"));
     await host.advance(2000);
-    expect(entry(a, id).state).toMatchObject({ kind: "unknown", error: { cause: "reported-by-gc", requestId: ACCEPTED_SUBMIT.request_id } });
+    expect(entry(a, id).state).toMatchObject({ kind: "unknown", error: { cause: "outcome-events-missed", requestId: ACCEPTED_SUBMIT.request_id } });
   });
 
   test("no outcome within 120 s: unknown (outcome-poll-expired) with the request id, and polling stops", async () => {
     const { host, gc, open, act, entry, sent } = setup();
     const a = await open();
     await host.advance(3000);
-    submitFlow(gc, [{ status: 200, body: pendingOutcome }]);
+    submitFlow(gc, ["pending"]);
     const id = await act(a, session.sessionSubmit("sc-20", "x", "default"));
     await host.advance(OUTCOME_POLL_LIMIT_MS - 1000);
     expect(entry(a, id).state.kind).toBe("polling");
     await host.advance(2000);
     expect(entry(a, id).state).toMatchObject({ kind: "unknown", error: { cause: "outcome-poll-expired", requestId: ACCEPTED_SUBMIT.request_id } });
-    const n = sent("GET", OUTCOME_PATH).length;
+    const n = outcomePolls(gc).length;
     await host.advance(30_000);
-    expect(sent("GET", OUTCOME_PATH)).toHaveLength(n);
+    expect(outcomePolls(gc)).toHaveLength(n);
     expect(sent("POST", "/submit")).toHaveLength(1);
   });
 
@@ -171,16 +213,16 @@ describe("a 202 action is followed to its outcome", () => {
     const { host, gc, open, act, entry } = setup();
     const a = await open();
     await host.advance(3000);
-    submitFlow(gc, [{ reject: "error sending request: connection reset" }, { status: 200, body: fixtureBody("get-request-outcome", "session-submit") }]);
+    submitFlow(gc, [{ reject: "error sending request: connection reset" }, "delivered"]);
     const id = await act(a, session.sessionSubmit("sc-20", "x", "default"));
     await host.advance(5000);
-    expect(entry(a, id).state).toMatchObject({ kind: "done", detail: "delivered" });
+    expect(entry(a, id).state).toMatchObject({ kind: "done", detail: "queued: the session gets it when it next runs" });
 
-    submitFlow(gc, [{ status: 404, body: { title: "Not Found", status: 404, detail: "request not found" } }]);
+    submitFlow(gc, [{ status: 400, body: { title: "Bad Request", status: 400, detail: "invalid type filter" } }]);
     const id2 = await act(a, session.sessionSubmit("sc-20", "y", "default"));
     await host.advance(2000);
     expect(entry(a, id2).state).toMatchObject({
-      kind: "unknown", error: { cause: "outcome-poll-failed", requestId: ACCEPTED_SUBMIT.request_id, issues: ["gc answered 404: request not found"] },
+      kind: "unknown", error: { cause: "outcome-poll-failed", requestId: ACCEPTED_SUBMIT.request_id, issues: ["gc answered 400: invalid type filter"] },
     });
   });
 
@@ -191,12 +233,13 @@ describe("a 202 action is followed to its outcome", () => {
     const acc = fixtureBody("create-session", "accepted") as { request_id: string };
     gc.override = (req) => {
       if (req.method === "POST" && req.path.endsWith("/sessions")) return { status: 202, body: acc };
-      if (req.path.endsWith(`/request/${acc.request_id}`)) return { status: 200, body: fixtureBody("get-request-outcome", "session-create") };
+      if (req.path === EVENTS_PATH && req.query.get("type") === "request.result.session.create") return eventPage("request-result-session-create");
+      if (req.path === EVENTS_PATH && req.query.get("type") === "request.failed") return emptyPage;
       return undefined;
     };
-    const id = await act(a, session.sessionNew("worker", "rec-mw8vmef1"));
+    const id = await act(a, session.sessionNew("worker", "rec-mxpeiy6q"));
     await host.advance(2000);
-    expect(entry(a, id).state).toMatchObject({ kind: "done", detail: "created session sc-76 (rec-mw8vmef1)" });
+    expect(entry(a, id).state).toMatchObject({ kind: "done", detail: "created session gc-48 (canary.rec-mxpeiy6q)" });
   });
 });
 
@@ -229,7 +272,7 @@ describe("synchronous actions", () => {
 });
 
 describe("outcome unknown: refetch before retry, never retried automatically", () => {
-  test("a lost connection: unknown; the retry waits until the state was refetched, then reuses the Idempotency-Key", async () => {
+  test("a lost connection: unknown; the retry waits until the state was refetched, then is sent again", async () => {
     const { host, gc, open, act, retry, entry, sent } = setup();
     const a = await open();
     await host.advance(3000);
@@ -259,26 +302,26 @@ describe("outcome unknown: refetch before retry, never retried automatically", (
     gc.override = (req) => req.method === "POST" ? { status: 200, body: { status: "ok", id: "sc-20" } } : undefined;
     expect((await retry(a, id)).ok).toBe(true);
     await host.advance(1000);
-    const posts = sent("POST", "/wake");
-    expect(posts).toHaveLength(2);
-    expect(posts[1]?.init.headers["Idempotency-Key"]).toBe(posts[0]?.init.headers["Idempotency-Key"]);
+    expect(sent("POST", "/wake")).toHaveLength(2);
     expect(entry(a, id)).toMatchObject({ attempt: 2, state: { kind: "done" } });
   });
 
-  test("an operation without Idempotency-Key: a retry after an unknown outcome is a new request with no key", async () => {
+  test("an operation that declares Idempotency-Key: a retry after an unknown outcome reuses the key; one that declares none sends none", async () => {
     const { host, gc, open, act, retry, entry, sent } = setup();
     const a = await open();
     await host.advance(3000);
     gc.override = (req) => req.method === "POST" ? { reject: "error sending request: connection reset" } : undefined;
-    const id = await act(a, session.sessionPin("sc-20"));
+    const bead = await act(a, beadCreate(NEW_BEAD, null));
+    const wake = await act(a, session.sessionWake("sc-20"));
     await host.advance(6000);
-    expect(entry(a, id).state.kind).toBe("unknown");
-    gc.override = (req) => req.method === "POST" ? { status: 200, body: fixtureBody("post-v0-city-by-city-name-session-by-id-pin", "ok") } : undefined;
-    expect((await retry(a, id)).ok).toBe(true);
+    expect([entry(a, bead).state.kind, entry(a, wake).state.kind]).toEqual(["unknown", "unknown"]);
+    gc.override = (req) => isBeadPost(req) ? CREATED : req.method === "POST" ? { status: 200, body: { status: "ok", id: "sc-20" } } : undefined;
+    expect((await retry(a, bead)).ok).toBe(true);
+    expect((await retry(a, wake)).ok).toBe(true);
     await host.advance(1000);
-    const posts = sent("POST", "/pin");
-    expect(posts).toHaveLength(2);
-    expect(posts.every((p) => p.init.headers["Idempotency-Key"] === undefined)).toBe(true);
+    const keys = (suffix: string) => sent("POST", suffix).map((p) => p.init.headers["Idempotency-Key"]);
+    expect(keys("/beads")).toEqual(["key-1", "key-1"]);
+    expect(keys("/wake")).toEqual([undefined, undefined]);
   });
 
   test("a retry after gc refused (a definite 4xx) uses a new key: the refusal is known, not a lost request", async () => {
@@ -286,16 +329,16 @@ describe("outcome unknown: refetch before retry, never retried automatically", (
     const a = await open();
     await host.advance(3000);
     gc.override = (req) => req.method === "POST"
-      ? { status: 409, body: { title: "Session State Conflict", status: 409, code: "session-conflict", detail: "pending_interaction: answer first" } }
+      ? { status: 409, body: { title: "Conflict", status: 409, code: "conflict", detail: "refused" } }
       : undefined;
-    const id = await act(a, session.sessionStop("sc-20"));
+    const id = await act(a, beadCreate(NEW_BEAD, null));
     await host.advance(1000);
     expect(entry(a, id).state.kind).toBe("failed");
     expect(retryGate(entry(a, id), a.sub.snapshot())).toEqual({ allowed: true });
-    gc.override = (req) => req.method === "POST" ? { status: 200, body: { status: "ok", id: "sc-20" } } : undefined;
+    gc.override = (req) => isBeadPost(req) ? CREATED : undefined;
     await retry(a, id);
     await host.advance(1000);
-    const keys = sent("POST", "/stop").map((p) => p.init.headers["Idempotency-Key"]);
+    const keys = sent("POST", "/beads").map((p) => p.init.headers["Idempotency-Key"]);
     expect(keys).toHaveLength(2);
     expect(keys[0]).not.toBe(keys[1]);
   });
@@ -338,9 +381,9 @@ describe("answers that do not prove a failure are unknown, and a retry keeps the
       if (req.method !== "POST") return undefined;
       if (mode === "reset") return { reject: "error sending request: connection reset by peer" };
       if (mode === "inflight") return { status: 409, body: IN_FLIGHT };
-      return { status: 202, body: ACCEPTED_SUBMIT };
+      return CREATED;
     };
-    const id = await act(a, session.sessionSubmit("sc-20", "deploy now", "default"));
+    const id = await act(a, beadCreate(NEW_BEAD, null));
     await host.advance(6000);
     expect(entry(a, id).state.kind).toBe("unknown");
     mode = "inflight";
@@ -351,10 +394,10 @@ describe("answers that do not prove a failure are unknown, and a retry keeps the
     mode = "accept";
     expect((await retry(a, id)).ok).toBe(true);
     await host.advance(500);
-    expect(sent("POST", "/submit").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-1", "key-1"]);
+    expect(sent("POST", "/beads").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-1", "key-1"]);
   });
 
-  test("A3: create-session answered 503 write_unconfirmed ('may have landed') is unknown, and the retry keeps the key", async () => {
+  test("A3: create-session answered 503 write_unconfirmed ('may have landed') is unknown, and is sent again only on a retry", async () => {
     const { host, gc, open, act, retry, entry, sent } = setup();
     const a = await open();
     await host.advance(3000);
@@ -375,7 +418,7 @@ describe("answers that do not prove a failure are unknown, and a retry keeps the
     await host.advance(6000);
     expect((await retry(a, id)).ok).toBe(true);
     await host.advance(500);
-    expect(sent("POST", "/sessions").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-1"]);
+    expect(sent("POST", "/sessions")).toHaveLength(2);
   });
 
   test("every 5xx is unknown; 501 not-implemented and other 4xx are definite refusals", async () => {
@@ -403,7 +446,7 @@ describe("deadlines and the retry gate", () => {
     gc.override = (req) => (req.method === "POST" ? { hold: true } : undefined);
     const targets = ["sc-1", "sc-2", "sc-3", "sc-4", "sc-5", "sc-6", "sc-7"];
     const ids = [];
-    for (const t of targets) ids.push(await act(a, session.sessionPin(t)));
+    for (const t of targets) ids.push(await act(a, session.sessionWake(t)));
     const resolvedAt = new Map<number, number>();
     for (let i = 0; i < 160; i++) {
       await host.advance(1000);
@@ -412,12 +455,12 @@ describe("deadlines and the retry gate", () => {
     for (const [i, id] of ids.entries()) {
       const at = resolvedAt.get(id);
       expect(at).toBeDefined();
-      const late = sent("POST", `/session/${targets[i]}/pin`).filter((p) => p.at >= (at as number));
+      const late = sent("POST", `/session/${targets[i]}/wake`).filter((p) => p.at >= (at as number));
       expect(late).toEqual([]);
     }
     const notSent = ids.filter((id) => entry(a, id).state.kind === "not-sent");
     expect(notSent.length).toBeGreaterThan(0);
-    for (const id of notSent) expect(sent("POST", `/session/${targets[ids.indexOf(id)]}/pin`)).toEqual([]);
+    for (const id of notSent) expect(sent("POST", `/session/${targets[ids.indexOf(id)]}/wake`)).toEqual([]);
   });
 
   test("the retry gate needs a refetch that STARTED after the outcome became unknown", async () => {
@@ -450,11 +493,11 @@ describe("once an attempt may have landed, every retry keeps its key", () => {
     await host.advance(3000);
     let mode = "reset";
     gc.override = (req) => {
-      if (req.method === "POST") return mode === "reset" ? { reject: "error sending request: connection reset by peer" } : { status: 202, body: ACCEPTED_SUBMIT };
+      if (req.method === "POST") return mode === "reset" ? { reject: "error sending request: connection reset by peer" } : CREATED;
       if (mode === "busy" && req.path === "/health") return { hold: true };
       return undefined;
     };
-    const id = await act(a, session.sessionSubmit("sc-20", "deploy now", "default"));
+    const id = await act(a, beadCreate(NEW_BEAD, null));
     await host.advance(6000);
     expect(entry(a, id).state.kind).toBe("unknown");
     // Both budget slots fill, so the same-key retry queues; then its copy closes.
@@ -472,7 +515,7 @@ describe("once an attempt may have landed, every retry keeps its key", () => {
     await host.advance(1000);
     expect((await retry(b, id)).ok).toBe(true);
     await host.advance(500);
-    expect(sent("POST", "/submit").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-1"]);
+    expect(sent("POST", "/beads").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-1"]);
   });
 
   test("a later definite refusal does not release the key: the earlier attempt may still have landed", async () => {
@@ -482,31 +525,31 @@ describe("once an attempt may have landed, every retry keeps its key", () => {
     const answers: FakeReply[] = [
       { reject: "connection reset" },
       { status: 409, body: { title: "Session State Conflict", status: 409, code: "session-conflict", detail: "pending_interaction: answer first" } },
-      { status: 200, body: { status: "ok", id: "sc-20" } },
+      CREATED,
     ];
     let n = 0;
     gc.override = (req) => (req.method === "POST" ? answers[n++] : undefined);
-    const id = await act(a, session.sessionStop("sc-20"));
+    const id = await act(a, beadCreate(NEW_BEAD, null));
     await host.advance(6000);
     await retry(a, id);
     await host.advance(500);
     expect(entry(a, id)).toMatchObject({ state: { kind: "failed" }, keyPinned: true });
     await retry(a, id);
     await host.advance(500);
-    expect(sent("POST", "/stop").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-1", "key-1"]);
+    expect(sent("POST", "/beads").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-1", "key-1"]);
   });
 
   test("a definite refusal of an action that never was uncertain still gets a new key", async () => {
     const { host, gc, open, act, retry, entry, sent } = setup();
     const a = await open();
     await host.advance(3000);
-    gc.override = (req) => (req.method === "POST" ? { status: 409, body: { title: "Conflict", status: 409, code: "session-conflict", detail: "x" } } : undefined);
-    const id = await act(a, session.sessionStop("sc-20"));
+    gc.override = (req) => (req.method === "POST" ? { status: 409, body: { title: "Conflict", status: 409, code: "conflict", detail: "x" } } : undefined);
+    const id = await act(a, beadCreate(NEW_BEAD, null));
     await host.advance(500);
     expect(entry(a, id).keyPinned).toBe(false);
     await retry(a, id);
     await host.advance(500);
-    expect(sent("POST", "/stop").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-2"]);
+    expect(sent("POST", "/beads").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-2"]);
   });
 });
 
@@ -536,20 +579,21 @@ describe("herdr ownership: the copy that started an action closes", () => {
     const b = await open();
     await host.advance(3000);
     let done = false;
-    submitFlow(gc, [{ status: 200, body: pendingOutcome }]);
+    submitFlow(gc, ["pending"]);
     const base = gc.override;
-    gc.override = (req) => (req.path === OUTCOME_PATH && done ? { status: 200, body: fixtureBody("get-request-outcome", "session-submit") } : base?.(req));
+    const isResult = (req: SeenRequest) => req.path === EVENTS_PATH && req.query.get("type") === "request.result.session.submit";
+    gc.override = (req) => (isResult(req) && done ? delivered : base?.(req));
     const id = await act(a, session.sessionSubmit("sc-20", "x", "default"));
     await host.advance(1000);
     expect(entry(b, id).state.kind).toBe("polling");
     await close(a);
     expect(entry(b, id).state.kind).toBe("polling");
-    const n = sent("GET", OUTCOME_PATH).length;
+    const n = outcomePolls(gc).length;
     done = true;
     await host.advance(3000);
-    expect(sent("GET", OUTCOME_PATH).length).toBeGreaterThan(n);
-    expect(host.starts.filter((x) => x.path === OUTCOME_PATH).slice(n).every((x) => x.owner === b.owner)).toBe(true);
-    expect(entry(b, id).state).toMatchObject({ kind: "done", detail: "delivered" });
+    expect(outcomePolls(gc).length).toBeGreaterThan(n);
+    expect(host.starts.filter((x) => x.path === EVENTS_PATH && x.search.includes("type=request.failed")).slice(n).every((x) => x.owner === b.owner)).toBe(true);
+    expect(entry(b, id).state).toMatchObject({ kind: "done", detail: "queued: the session gets it when it next runs" });
     expect(sent("POST", "/submit")).toHaveLength(1);
   });
 
@@ -600,32 +644,15 @@ describe("the activity log", () => {
     const { host, gc, open, act, sent } = setup();
     const a = await open();
     await host.advance(3000);
-    gc.override = (req) => req.method === "POST" ? { status: 200, body: { status: "ok" } } : undefined;
-    await act(a, session.sessionWake("sc-20"));
-    await act(a, session.sessionWake("sc-20"));
+    gc.override = (req) => isBeadPost(req) ? CREATED : undefined;
+    await act(a, beadCreate(NEW_BEAD, null));
+    await act(a, beadCreate(NEW_BEAD, null));
     await host.advance(1000);
-    expect(sent("POST", "/wake").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-2"]);
+    expect(sent("POST", "/beads").map((p) => p.init.headers["Idempotency-Key"])).toEqual(["key-1", "key-2"]);
   });
 });
 
 describe("helpers", () => {
-  const outcome = (name: string): RequestOutcome => {
-    const d = decodeValue(RequestOutcomeSchema, fixtureBody("get-request-outcome", name), "get-request-outcome");
-    if (!d.ok) throw new Error("decode");
-    return d.value;
-  };
-
-  test("success details read gc's typed payloads", () => {
-    expect(successDetail(outcome("session-submit"))).toBe("delivered");
-    expect(successDetail(outcome("session-message"))).toBe("delivered");
-    expect(successDetail(outcome("session-create"))).toBe("created session sc-76 (rec-mw8vmef1)");
-    const queued = outcome("session-message");
-    const payload = { ...(queued.event?.payload as object), queued: true };
-    expect(successDetail({ ...queued, event: { ...queued.event!, payload } })).toBe("queued: the session gets it when it next runs");
-    expect(successDetail({ ...queued, event: { ...queued.event!, payload: { nope: 1 } } }))
-      .toMatch(/^succeeded \(gc's result could not be read: /);
-  });
-
   test("idempotency keys are UUID-shaped and distinct", () => {
     const a = newIdempotencyKey();
     const b = newIdempotencyKey();

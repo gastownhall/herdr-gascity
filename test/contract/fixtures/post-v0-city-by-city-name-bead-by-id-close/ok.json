@@ -1,11 +1,8 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v0/city/scratch/bead/sc-74/close",
-    "query": "",
-    "body": {
-      "reason": "recorded mw8vmef1"
-    }
+    "path": "/v0/city/scratch/bead/gc-45/close",
+    "query": ""
   },
   "status": 200,
   "body": {

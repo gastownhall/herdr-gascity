@@ -3,8 +3,7 @@
 // bodies, huma_handlers_supervisor.go CSRF/read-only guards, city_scope.go).
 
 import { describe, expect, test } from "bun:test";
-import { httpError, outcomeFailure, problemHint, type GcError } from "../../../src/gc/errors.ts";
-import type { RequestOutcome } from "../../../src/gc/types.gen.ts";
+import { httpError, problemHint, type GcError } from "../../../src/gc/errors.ts";
 
 const OP = "post-v0-city-by-city-name-session-by-id-wake";
 const map = (status: number, body: unknown) =>
@@ -115,53 +114,5 @@ describe("409, 422, 5xx", () => {
 
   test("JSON that is not a problem (wrong field types) is raw, not a problem", () => {
     expect(map(500, { status: "boom" })).toEqual({ kind: "http", status: 500, problem: null, raw: '{"status":"boom"}' });
-  });
-});
-
-describe("202 outcomes", () => {
-  const failed: RequestOutcome = {
-    request_id: "req-1",
-    operation: "session.create",
-    state: "failed",
-    event: {
-      seq: 222, type: "request.failed", ts: "2026-11-09T06:24:24Z", actor: "api",
-      payload: { request_id: "req-1", operation: "session.create", error_code: "create_failed", error_message: "session alias already exists" },
-    },
-  };
-
-  test("failed + request.failed -> outcome-failed with the typed payload", () => {
-    expect(outcomeFailure(failed)).toEqual({
-      kind: "outcome-failed",
-      requestId: "req-1",
-      operation: "session.create",
-      payload: { request_id: "req-1", operation: "session.create", error_code: "create_failed", error_message: "session alias already exists" },
-    });
-  });
-
-  test("a request.failed payload that does not decode is a decode error, not swallowed", () => {
-    const bad = { ...failed, event: { ...failed.event!, payload: { request_id: "req-1" } } };
-    const e = outcomeFailure(bad);
-    expect(e?.kind).toBe("decode");
-    expect(e?.kind === "decode" && e.path).toBe("event.payload.operation");
-  });
-
-  test("failed without a request.failed event is still a failure (decode error on the event)", () => {
-    const e = outcomeFailure({ ...failed, event: undefined });
-    expect(e).toEqual({ kind: "decode", operationId: "get-request-outcome", path: "event", issues: ["event: a failed outcome must carry a request.failed event"] });
-  });
-
-  test("outcome_unknown reported by gc -> outcome-unknown", () => {
-    expect(outcomeFailure({ request_id: "req-2", operation: "session.submit", state: "outcome_unknown" }))
-      .toEqual({ kind: "outcome-unknown", requestId: "req-2", operationId: "get-request-outcome", cause: "reported-by-gc" });
-  });
-
-  test("pending and succeeded are not failures", () => {
-    expect(outcomeFailure({ request_id: "r", operation: "session.submit", state: "pending" })).toBeNull();
-    expect(outcomeFailure({ request_id: "r", operation: "session.submit", state: "succeeded" })).toBeNull();
-  });
-
-  test("an unrecognized state is outcome-unknown, not success", () => {
-    expect(outcomeFailure({ request_id: "r", operation: "session.submit", state: { kind: "unrecognized", raw: "parked" } }))
-      .toEqual({ kind: "outcome-unknown", requestId: "r", operationId: "get-request-outcome", cause: "unrecognized-state", issues: ["state: parked"] });
   });
 });

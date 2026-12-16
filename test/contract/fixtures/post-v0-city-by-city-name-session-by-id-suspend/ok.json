@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v0/city/scratch/session/sc-20/suspend",
+    "path": "/v0/city/scratch/session/gc-13/suspend",
     "query": ""
   },
   "status": 200,
