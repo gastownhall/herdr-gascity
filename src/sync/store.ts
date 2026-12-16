@@ -83,7 +83,7 @@ import { ClosedList, type ClosedBead } from "./closedList.ts";
 import { ALL_DOMAINS, invalidationFor, type Domain } from "./invalidate.ts";
 import { DEBOUNCE_MS, intervalOf, plan, type TaskTimes } from "./scheduler.ts";
 import { freshness, type Freshness } from "./staleness.ts";
-import { BOARD_LIMIT, MAX_CLOSED_RECENT, closedSeed, inProgressWork, readyWork, type WorkList } from "./workQueries.ts";
+import { MAX_CLOSED_RECENT, closedSeed, inProgressWork, readyWork, scopesOf, type WorkList } from "./workQueries.ts";
 import { PEEK_LINES, peekTranscript, tooLarge, transcriptOf, type Transcript } from "./transcript.ts";
 
 export { PEEK_LINES };
@@ -764,7 +764,7 @@ export class CityStore implements EndpointListener {
       case "ready":
         return (await readyWork(c, city)) as Result<DomainValue[D], GcError>;
       case "inProgress":
-        return (await inProgressWork(c, city)) as Result<DomainValue[D], GcError>;
+        return (await inProgressWork(c, city, this.scopes())) as Result<DomainValue[D], GcError>;
       default:
         return (await this.loadSessions(step, priority)) as Result<DomainValue[D], GcError>;
     }
@@ -796,6 +796,11 @@ export class CityStore implements EndpointListener {
     return { ok: true, value: out };
   }
 
+  /** The city and its rigs, as the work lists are read (workQueries.ts): the rigs list is fetched before the work domains. */
+  private scopes(): string[] {
+    return scopesOf(this.key.city, (this.slots.rigs.value?.items ?? []).map((r) => r.name));
+  }
+
   private async fetchDomain(step: Step, d: Domain, priority: FetchPriority): Promise<void> {
     const startedAt = this.deps.clock.now();
     const r = await this.load(step, d, priority);
@@ -822,7 +827,7 @@ export class CityStore implements EndpointListener {
   }
 
   private async fetchSeed(step: Step): Promise<void> {
-    const r = await closedSeed(this.deps.endpoint.client("snapshot", step), this.key.city, () => this.progress(step), () => this.current(step));
+    const r = await closedSeed(this.deps.endpoint.client("snapshot", step), this.key.city, this.scopes(), () => this.progress(step), () => this.current(step));
     if (!this.current(step)) return;
     this.progress(step);
     if (this.settle(r, "closed-seed") && r.ok) {

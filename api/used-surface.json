@@ -11,7 +11,7 @@
     "get-v0-city-by-city-name-session-by-id-pending": "a session's pending prompt and its options",
     "get-v0-city-by-city-name-session-by-id-transcript": "the open session pane's conversation, polled while the pane is open and on screen (herdr's fetch cannot read the session stream)",
     "get-v0-city-by-city-name-beads-ready": "work board: the ready column",
-    "get-v0-city-by-city-name-beads": "work board: the in-progress column and the bounded closed seed (status filter, cursor pages)",
+    "get-v0-city-by-city-name-beads": "work board: the in-progress column and the bounded closed seed, one query per scope (rig filter, status filter, cursor pages)",
     "get-v0-city-by-city-name-bead-by-id": "targeted bead refetch and active-bead titles",
     "get-v0-city-by-city-name-events": "short non-blocking change-signal poll (no index); the outcome of 202 requests (typed request.result.* and request.failed events)",
     "create-session": "start a session",

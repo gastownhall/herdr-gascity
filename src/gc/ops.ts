@@ -15,14 +15,31 @@ import type * as T from "./types.gen.ts";
 type Query<Op extends keyof OperationTypes> = OperationTypes[Op]["query"];
 
 /**
- * Bead types the work board hides by default: gc infrastructure, not work.
- * `session` and `message` (mail and session beads are never claimed as work)
- * and `molecule` and `gate` (workflow containers and async wait conditions,
- * which gc's own ready query leaves out). gc's bead lists have no server-side
- * "work items only" filter, so the board applies this one itself
- * (sync/workList.ts).
+ * Beads the work board hides: gc's own bookkeeping, not work. gc's bead lists
+ * have no server-side "work items only" filter, so the board applies this
+ * rule itself (sync/workQueries.ts, sync/closedList.ts), on fields gc sets
+ * (checked against a live v1.5.2 city, never on titles):
+ *   - issue_type `session`, `message` (session and mail beads are never claimed
+ *     as work), `molecule`, `gate`;
+ *   - label `order-tracking` or `order-run:<name>`: the record of an order's run;
+ *   - metadata `gc.step_ref`: a step of a workflow (formula) the dispatcher walks
+ *     ("Read assignment, implement, verify, commit, and close", "Close drain
+ *     step and signal completion", "Finalize workflow");
+ *   - metadata `gc.kind`: a workflow container or control bead ("mol-do-work",
+ *     kind `workflow`, `workflow-finalize`, ...);
+ *   - metadata `gc.synthetic`: the "input convoy for <bead>" gc makes around a
+ *     slung bead.
+ * What stays is the task bead a person or an agent created and gc routed.
  */
 export const INFRASTRUCTURE_BEAD_TYPES: readonly string[] = ["session", "message", "molecule", "gate"];
+
+/** Is this bead gc bookkeeping (see INFRASTRUCTURE_BEAD_TYPES)? */
+export function isInfrastructure(b: Pick<T.Bead, "issue_type" | "labels" | "metadata">): boolean {
+  if (INFRASTRUCTURE_BEAD_TYPES.includes(b.issue_type)) return true;
+  if (b.labels.some((l) => l === "order-tracking" || l.startsWith("order-run:"))) return true;
+  const m = b.metadata;
+  return m !== undefined && (m["gc.step_ref"] !== undefined || m["gc.kind"] !== undefined || m["gc.synthetic"] !== undefined);
+}
 
 // ---- reads ------------------------------------------------------------------
 
@@ -102,7 +119,7 @@ export function listReadyBeads(c: GcClient, city: string) {
 export function listBeads(
   c: GcClient,
   city: string,
-  query: Pick<Query<"get-v0-city-by-city-name-beads">, "limit" | "cursor" | "status">,
+  query: Pick<Query<"get-v0-city-by-city-name-beads">, "limit" | "cursor" | "status" | "rig">,
 ) {
   return c.call("get-v0-city-by-city-name-beads", { path: { cityName: city }, query });
 }

@@ -12,7 +12,7 @@
 //     fetched later lists it closed again (`reaffirm`);
 //   - infrastructure beads (ops.ts) take no slot and are only counted.
 
-import { INFRASTRUCTURE_BEAD_TYPES } from "../gc/ops.ts";
+import { isInfrastructure } from "../gc/ops.ts";
 import type * as T from "../gc/types.gen.ts";
 
 /** A closed bead, ordered by close time = its bead.closed event's seq. */
@@ -21,7 +21,6 @@ export interface ClosedBead {
   readonly bead: T.Bead;
 }
 
-const INFRASTRUCTURE: ReadonlySet<string> = new Set(INFRASTRUCTURE_BEAD_TYPES);
 const CLOSED = "closed";
 
 /** The newest closes, newest first, at most `limit`. */
@@ -60,7 +59,7 @@ export class ClosedList {
 
   /** gc reported a close at `seq`, with the bead as gc has it now. */
   closed(seq: number, bead: T.Bead): void {
-    if (INFRASTRUCTURE.has(bead.issue_type)) {
+    if (isInfrastructure(bead)) {
       this.infrastructure = [...this.infrastructure.filter((id) => id !== bead.id), bead.id].slice(-this.limit);
       return;
     }

@@ -23,7 +23,7 @@ import type * as T from "../gc/types.gen.ts";
 import { intervalOf } from "../sync/scheduler.ts";
 import { freshness, type Freshness } from "../sync/staleness.ts";
 import { domainFreshness, type CitySnapshot, type Slot } from "../sync/store.ts";
-import { MAX_CLOSED_RECENT, type WorkList } from "../sync/workQueries.ts";
+import { MAX_CLOSED_RECENT, type ScopeError, type WorkList } from "../sync/workQueries.ts";
 import { errorText } from "./errorText.ts";
 import { regionModel, type RegionModel } from "./region.ts";
 import { cleanLine, cleanText } from "./sanitize.ts";
@@ -126,6 +126,11 @@ function closeReasonOf(b: Pick<T.Bead, "metadata">): string | null {
   return optional(b.metadata?.["close_reason"]);
 }
 
+/** One line per rig (or the city) whose beads could not be read; the other scopes' beads are still listed. */
+function scopeBanners(errors: readonly ScopeError[]): string[] {
+  return errors.map((e) => `${cleanLine(e.scope)}: not read (${errorText(e.error)})`);
+}
+
 function priorityText(p: number | undefined): string | null {
   return p === undefined ? null : `P${p}`;
 }
@@ -171,7 +176,7 @@ export function boardModel(input: BoardInput): BoardModel {
       region,
       empty: region.kind === "ok" && cards.length === 0 && unreadable.length === 0 ? empty : null,
       unreadable,
-      banners: [],
+      banners: scopeBanners(slot.value?.scopeErrors ?? []),
       cards,
     };
   };
@@ -205,7 +210,7 @@ export function boardModel(input: BoardInput): BoardModel {
     region: closedRegion,
     empty: closedRegion.kind === "ok" && recent.length + earlier.length === 0 && closedUnreadable.length === 0 ? "nothing closed yet" : null,
     unreadable: closedUnreadable,
-    banners: s.closed.incomplete ? ["may be incomplete: some closes were not fetched"] : [],
+    banners: [...(s.closed.incomplete ? ["may be incomplete: some closes were not fetched"] : []), ...scopeBanners(s.closed.seed.value?.scopeErrors ?? [])],
     recent,
     earlier,
     divider: EARLIER_DIVIDER,
@@ -213,7 +218,7 @@ export function boardModel(input: BoardInput): BoardModel {
   };
 
   return {
-    filter: `hiding infrastructure beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")})`,
+    filter: `hiding gc bookkeeping beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")}, order runs, workflow steps)`,
     hidden,
     ready,
     inProgress,
