@@ -1,6 +1,6 @@
 // herdr-gascity 0.0.0 - the Gas City mod for herdr-app. Built file: do not edit.
 // Source: https://github.com/gastownhall/herdr-gascity (src/). `bun run build` rebuilds this file
-// byte for byte; source digest sha256:1b3cb6920fe734eeab81b5c859666d9f95a5801c34f585489d3767cf05c63811 over the git-tracked src/, build.ts, package.json, bun.lock and tsconfig.json.
+// byte for byte; source digest sha256:eeb194cfcf890a0b03d25bc47c73b69319e32b78962a08f15fa8b046af0946b4 over the git-tracked src/, build.ts, package.json, bun.lock and tsconfig.json.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -3168,6 +3168,12 @@ function sharedCommandBook() {
 
 // src/gc/ops.ts
 var INFRASTRUCTURE_BEAD_TYPES = ["session", "message", "molecule", "gate"];
+function isInfrastructure(b) {
+  if (INFRASTRUCTURE_BEAD_TYPES.includes(b.issue_type)) return true;
+  if (b.labels.some((l) => l === "order-tracking" || l.startsWith("order-run:"))) return true;
+  const m = b.metadata;
+  return m !== void 0 && (m["gc.step_ref"] !== void 0 || m["gc.kind"] !== void 0 || m["gc.synthetic"] !== void 0);
+}
 function getHealth(c) {
   return c.call("get-health", { path: {} });
 }
@@ -3984,21 +3990,13 @@ function step(m, event) {
 var ALL_DOMAINS = ["rigs", "agents", "sessions", "pending", "ready", "inProgress"];
 var SESSION_REFRESH = /* @__PURE__ */ new Set(["request.failed", "worker.operation"]);
 var BOARD_CHANGES = /* @__PURE__ */ new Set(["bead.created", "bead.updated", "bead.closed", "bead.deleted", "bead.dead_assignee_reopened"]);
-var PENDING = /* @__PURE__ */ new Set(["session.pending", "session.pending_cleared"]);
-var SESSION_LIFECYCLE = /* @__PURE__ */ new Set(["session.created", "session.closed"]);
-var HANDLED_BY_NAME = [...SESSION_REFRESH, ...BOARD_CHANGES, ...PENDING, ...SESSION_LIFECYCLE];
+var HANDLED_BY_NAME = [...SESSION_REFRESH, ...BOARD_CHANGES];
 function invalidationFor(events, known) {
   const inv = { domains: /* @__PURE__ */ new Set(), cities: false };
   for (const e of events) {
     const t = e.type;
     const subject = e.subject;
-    if (PENDING.has(t)) {
-      inv.domains.add("pending");
-    } else if (SESSION_LIFECYCLE.has(t)) {
-      inv.domains.add("sessions");
-      inv.domains.add("agents");
-      if (t === "session.closed") inv.domains.add("pending");
-    } else if (t.startsWith("session.") || t.startsWith("request.result.session.") || SESSION_REFRESH.has(t)) {
+    if (t.startsWith("session.") || t.startsWith("request.result.session.") || SESSION_REFRESH.has(t)) {
       inv.domains.add("sessions");
       inv.domains.add("agents");
     } else if (t.startsWith("bead.")) {
@@ -4770,7 +4768,6 @@ function activityModel(activity, city, now) {
 }
 
 // src/sync/closedList.ts
-var INFRASTRUCTURE = new Set(INFRASTRUCTURE_BEAD_TYPES);
 var CLOSED = "closed";
 var ClosedList = class {
   constructor(limit) {
@@ -4803,7 +4800,7 @@ var ClosedList = class {
   }
   /** gc reported a close at `seq`, with the bead as gc has it now. */
   closed(seq, bead) {
-    if (INFRASTRUCTURE.has(bead.issue_type)) {
+    if (isInfrastructure(bead)) {
       this.infrastructure = [...this.infrastructure.filter((id2) => id2 !== bead.id), bead.id].slice(-this.limit);
       return;
     }
@@ -4883,33 +4880,75 @@ var MAX_CLOSED_RECENT = 20;
 var WORK_FETCH_LIMIT = 200;
 var SEED_PAGE = 100;
 var SEED_MAX_PAGES = 3;
-var INFRASTRUCTURE2 = new Set(INFRASTRUCTURE_BEAD_TYPES);
+var MAX_SCOPES = 12;
+function scopesOf(city, rigs) {
+  return [city, ...rigs.filter((r) => r !== city)].slice(0, MAX_SCOPES);
+}
+var byNewest = (a, b) => a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
 function workOnly(list, limit) {
-  const work = list.items.filter((b) => !INFRASTRUCTURE2.has(b.issue_type));
-  return { ...list, items: work.slice(0, limit), hidden: list.items.length - work.length, more: work.length > limit || (list.next_cursor ?? "") !== "" };
+  const work = list.items.filter((b) => !isInfrastructure(b));
+  return {
+    ...list,
+    items: work.slice(0, limit),
+    hidden: list.items.length - work.length,
+    more: work.length > limit || (list.next_cursor ?? "") !== "",
+    scopeErrors: []
+  };
 }
 async function readyWork(c, city) {
   const r = await listReadyBeads(c, city);
   return r.ok ? ok(workOnly(r.value, BOARD_LIMIT)) : r;
 }
-async function inProgressWork(c, city) {
-  const r = await listBeads(c, city, { status: "in_progress", limit: WORK_FETCH_LIMIT });
-  return r.ok ? ok(workOnly(r.value, BOARD_LIMIT)) : r;
+async function eachScope(scopes, read, limit) {
+  const items = [];
+  const unreadable2 = [];
+  const scopeErrors = [];
+  const seen = /* @__PURE__ */ new Set();
+  let hidden = 0;
+  let more = false;
+  let first = null;
+  for (const scope of scopes) {
+    const r = await read(scope);
+    if (!r.ok) {
+      if (r.error.kind === "cancelled" || backsOff(r.error)) return r;
+      scopeErrors.push({ scope, error: r.error });
+      continue;
+    }
+    first ??= r.value;
+    items.push(...r.value.items.filter((b) => !seen.has(b.id) && seen.add(b.id)));
+    unreadable2.push(...r.value.unreadable);
+    hidden += r.value.hidden;
+    more ||= r.value.more;
+  }
+  const failed = scopeErrors[0];
+  if (first === null) return failed === void 0 ? err({ kind: "cancelled", url: "", reason: "abandoned" }) : err(failed.error);
+  items.sort(byNewest);
+  return ok({ ...first, items: items.slice(0, limit), unreadable: unreadable2, hidden, more: more || items.length > limit, scopeErrors });
 }
-async function closedSeed(c, city, page, more) {
+function inProgressWork(c, city, scopes) {
+  return eachScope(scopes, async (rig) => {
+    const r = await listBeads(c, city, { status: "in_progress", limit: WORK_FETCH_LIMIT, rig });
+    return r.ok ? ok(workOnly(r.value, BOARD_LIMIT)) : r;
+  }, BOARD_LIMIT);
+}
+function closedSeed(c, city, scopes, page, more) {
+  return eachScope(scopes, (rig) => closedScope(c, city, rig, page, more), MAX_CLOSED_RECENT);
+}
+async function closedScope(c, city, rig, page, more) {
   const items = [];
   const unreadable2 = [];
   let cursor;
   for (let n = 0; ; n++) {
-    const r = await listBeads(c, city, cursor === void 0 ? { status: "closed", limit: SEED_PAGE } : { status: "closed", limit: SEED_PAGE, cursor });
+    const query = { status: "closed", limit: SEED_PAGE, rig };
+    const r = await listBeads(c, city, cursor === void 0 ? query : { ...query, cursor });
     page();
     if (!r.ok) return r;
     const work = workOnly(r.value, Infinity);
-    unreadable2.push(...r.value.unreadable.map((u) => ({ ...u, index: u.index + items.length + unreadable2.length })));
+    unreadable2.push(...r.value.unreadable);
     items.push(...work.items);
     cursor = r.value.next_cursor;
     if (items.length >= MAX_CLOSED_RECENT || cursor === void 0 || cursor === "" || n + 1 >= SEED_MAX_PAGES || !more()) {
-      return ok({ ...r.value, items: items.slice(0, MAX_CLOSED_RECENT), unreadable: unreadable2, hidden: 0, more: items.length > MAX_CLOSED_RECENT || cursor !== void 0 });
+      return ok({ ...r.value, items: items.slice(0, MAX_CLOSED_RECENT), unreadable: unreadable2, hidden: 0, more: items.length > MAX_CLOSED_RECENT || cursor !== void 0, scopeErrors: [] });
     }
   }
 }
@@ -5415,7 +5454,7 @@ var CityStore = class {
       case "ready":
         return await readyWork(c, city);
       case "inProgress":
-        return await inProgressWork(c, city);
+        return await inProgressWork(c, city, this.scopes());
       default:
         return await this.loadSessions(step2, priority);
     }
@@ -5445,6 +5484,10 @@ var CityStore = class {
     }
     return { ok: true, value: out };
   }
+  /** The city and its rigs, as the work lists are read (workQueries.ts): the rigs list is fetched before the work domains. */
+  scopes() {
+    return scopesOf(this.key.city, (this.slots.rigs.value?.items ?? []).map((r) => r.name));
+  }
   async fetchDomain(step2, d, priority) {
     const startedAt = this.deps.clock.now();
     const r = await this.load(step2, d, priority);
@@ -5470,7 +5513,7 @@ var CityStore = class {
     this.commit();
   }
   async fetchSeed(step2) {
-    const r = await closedSeed(this.deps.endpoint.client("snapshot", step2), this.key.city, () => this.progress(step2), () => this.current(step2));
+    const r = await closedSeed(this.deps.endpoint.client("snapshot", step2), this.key.city, this.scopes(), () => this.progress(step2), () => this.current(step2));
     if (!this.current(step2)) return;
     this.progress(step2);
     if (this.settle(r, "closed-seed") && r.ok) {
@@ -5976,6 +6019,9 @@ function optional2(v) {
 function closeReasonOf(b) {
   return optional2(b.metadata?.["close_reason"]);
 }
+function scopeBanners(errors) {
+  return errors.map((e) => `${cleanLine(e.scope)}: not read (${errorText(e.error)})`);
+}
 function priorityText(p) {
   return p === void 0 ? null : `P${p}`;
 }
@@ -6014,7 +6060,7 @@ function boardModel(input) {
       region,
       empty: region.kind === "ok" && cards.length === 0 && unreadable2.length === 0 ? empty : null,
       unreadable: unreadable2,
-      banners: [],
+      banners: scopeBanners(slot.value?.scopeErrors ?? []),
       cards
     };
   };
@@ -6038,14 +6084,14 @@ function boardModel(input) {
     region: closedRegion,
     empty: closedRegion.kind === "ok" && recent.length + earlier.length === 0 && closedUnreadable.length === 0 ? "nothing closed yet" : null,
     unreadable: closedUnreadable,
-    banners: s.closed.incomplete ? ["may be incomplete: some closes were not fetched"] : [],
+    banners: [...s.closed.incomplete ? ["may be incomplete: some closes were not fetched"] : [], ...scopeBanners(s.closed.seed.value?.scopeErrors ?? [])],
     recent,
     earlier,
     divider: EARLIER_DIVIDER,
     incomplete: s.closed.incomplete
   };
   return {
-    filter: `hiding infrastructure beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")})`,
+    filter: `hiding gc bookkeeping beads (${INFRASTRUCTURE_BEAD_TYPES.join(", ")}, order runs, workflow steps)`,
     hidden,
     ready,
     inProgress,
@@ -6553,7 +6599,7 @@ function openTerminal(binding, name, deps) {
       return waitRunning(since, woken, polls + 1, r);
     }
   });
-  const send = async (c, city, key) => {
+  const send = async (c, city) => {
     const s = await getSession(c, city, id2);
     if (!s.ok) return s;
     switch (readiness(s.value)) {
